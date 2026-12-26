@@ -1,0 +1,10 @@
+{
+  "name": "Lean workspace",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
+  "postCreateCommand": "curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh -s -- -y --no-modify-path && export PATH=\"$HOME/.elan/bin:$PATH\" && elan --version && (if [ -f lean-toolchain ]; then elan toolchain install \"$(cat lean-toolchain)\"; fi)",
+  "customizations": {
+    "vscode": {
+      "extensions": ["leanprover.lean4"]
+    }
+  }
+}
