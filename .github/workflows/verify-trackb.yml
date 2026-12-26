@@ -1,0 +1,128 @@
+name: Verify Track B - Weis reproduction (pinned)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  WEIS_COMMIT: "eea4c995b8693f510be51cb685765864863046fb"
+  OAI_COMMIT: "3344da59991ed94f9ba711217b29c1d760badfa6"
+  LEAN_WORK: ${{ github.workspace }}/lean-work
+
+jobs:
+  verify:
+    name: Reproduce Weis verification and print axioms
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Check out the pinned Weis commit
+        uses: actions/checkout@v4
+        with:
+          ref: eea4c995b8693f510be51cb685765864863046fb
+
+      - name: Clone openai/math (sparse lean/) at the pinned commit
+        run: |
+          mkdir -p "$LEAN_WORK"
+          cd "$LEAN_WORK"
+          git clone --filter=blob:none --no-checkout https://github.com/openai/math.git openai-math
+          git -C openai-math sparse-checkout set lean
+          git -C openai-math checkout --detach 3344da59991ed94f9ba711217b29c1d760badfa6
+
+      - name: Restore OAI build cache (.lake/build only)
+        id: cache-restore
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}/lean-work/openai-math/lean/.lake/build
+          key: trackb-oai-lake-build-${{ hashFiles('lean-work/openai-math/lean/lake-manifest.json', 'lean-work/openai-math/lean/lean-toolchain') }}
+          restore-keys: |
+            trackb-oai-lake-build-
+
+      - name: Install elan and the pinned Lean toolchain
+        working-directory: ${{ github.workspace }}/lean-work/openai-math/lean
+        run: |
+          curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh -s -- -y --no-modify-path --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.elan/bin:$PATH"
+          elan toolchain install "$(cat lean-toolchain)"
+          lean --version
+          lake --version
+
+      - name: Download Mathlib prebuilt cache
+        working-directory: ${{ github.workspace }}/lean-work/openai-math/lean
+        run: |
+          set -o pipefail
+          lake exe cache get 2>&1 | tee "$GITHUB_WORKSPACE/cache-get.log"
+
+      - name: Build the two OAI proof modules (bank progress even on timeout)
+        id: build
+        timeout-minutes: 270
+        continue-on-error: true
+        working-directory: ${{ github.workspace }}/lean-work/openai-math/lean
+        run: |
+          set -o pipefail
+          lake build OAI.LinearAlgebra.SpectralBooks.ExactExponent OAI.LinearAlgebra.MatrixExponent.BatchDescent.Hard 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+          echo "lake build exit: ${PIPESTATUS[0]}" | tee "$GITHUB_WORKSPACE/build-exit.txt"
+
+      - name: Save OAI build cache (always, unique key per run)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/lean-work/openai-math/lean/.lake/build
+          key: trackb-oai-lake-build-${{ hashFiles('lean-work/openai-math/lean/lake-manifest.json', 'lean-work/openai-math/lean/lean-toolchain') }}-${{ github.run_id }}
+
+      - name: Print axioms for the three theorems
+        id: axioms
+        if: steps.build.outcome == 'success'
+        working-directory: ${{ github.workspace }}/lean-work/openai-math/lean
+        run: |
+          set -o pipefail
+          cat > "$LEAN_WORK/axioms.lean" <<'EOF'
+          import OAI.LinearAlgebra.SpectralBooks.ExactExponent
+          import OAI.LinearAlgebra.MatrixExponent.BatchDescent.Hard
+          #print axioms OAI.LinearAlgebra.SpectralBooks.square_exponent
+          #print axioms OAI.LinearAlgebra.MatrixExponent.BatchDescent.manyList
+          #print axioms OAI.LinearAlgebra.MatrixExponent.BatchDescent.manyList_full
+          #check @OAI.LinearAlgebra.MatrixExponent.BatchDescent.manyList_full
+          EOF
+          lake env lean "$LEAN_WORK/axioms.lean" 2>&1 | tee "$GITHUB_WORKSPACE/axioms.txt"
+
+      - name: Build circuit modules, compile CircuitLowerBound.lean, leanchecker --fresh
+        id: circuit
+        if: steps.build.outcome == 'success'
+        working-directory: ${{ github.workspace }}/lean-work/openai-math/lean
+        run: |
+          set -o pipefail
+          {
+            lake build Cslib.Computability.Circuit.Complexity Cslib.Computability.Circuit.Full Cslib.Computability.Circuit.Boolean.Complexity Complexity.Computability.Circuit.Boolean.ElementDistinctness
+            cp "$GITHUB_WORKSPACE/CircuitLowerBound.lean" ./CircuitLowerBound.lean
+            lake env lean -o .lake/build/lib/lean/CircuitLowerBound.olean CircuitLowerBound.lean
+            echo "== leanchecker --fresh =="
+            time lake env leanchecker -v --fresh CircuitLowerBound
+          } 2>&1 | tee "$GITHUB_WORKSPACE/circuit.log"
+
+      - name: Upload axiom output and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trackb-verify-run${{ github.run_id }}
+          path: |
+            axioms.txt
+            build.log
+            build-exit.txt
+            cache-get.log
+            circuit.log
+          if-no-files-found: warn
+          retention-days: 90
+
+      - name: Gate — fail the run if any phase did not complete
+        if: steps.build.outcome != 'success' || steps.axioms.outcome != 'success' || steps.circuit.outcome != 'success'
+        run: |
+          echo "Verification did not complete in this run (build: ${{ steps.build.outcome }}, axioms: ${{ steps.axioms.outcome }}, circuit: ${{ steps.circuit.outcome }})."
+          echo "Progress was banked to the cache; re-run this workflow to resume."
+          exit 1
