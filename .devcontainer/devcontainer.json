@@ -1,15 +1,15 @@
 {
-  "name": "Lean workspace",
-  "image": "mcr.microsoft.com/devcontainers/universal:2",
-  "remoteEnv": {
-    "PATH": "${containerEnv:HOME}/.elan/bin:${containerEnv:PATH}"
-  },
-  "postCreateCommand": "if [ ! -x \"$HOME/.elan/bin/elan\" ]; then curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh -s -- -y --no-modify-path; fi; nohup setsid sh -c 'export PATH=\"$HOME/.elan/bin:$PATH\"; elan toolchain install leanprover/lean4:v4.34.1 && elan default leanprover/lean4:v4.34.1' > /tmp/lean-toolchain-install.log 2>&1 < /dev/null &",
-  "customizations": {
-    "vscode": {
-      "extensions": [
-        "leanprover.lean4"
-      ]
+    "name": "Lean workspace",
+    "image": "mcr.microsoft.com/devcontainers/universal:2",
+    "remoteEnv": {
+        "PATH": "/home/codespace/.elan/bin:${containerEnv:PATH}"
+    },
+    "postCreateCommand": "if [ ! -x \"$HOME/.elan/bin/elan\" ]; then curl https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -sSf | sh -s -- -y --no-modify-path; fi; export PATH=\"$HOME/.elan/bin:$PATH\"; elan toolchain install leanprover/lean4:v4.34.1 && elan default leanprover/lean4:v4.34.1",
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "leanprover.lean4"
+            ]
+        }
     }
-  }
 }
