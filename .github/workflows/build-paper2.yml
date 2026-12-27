@@ -57,9 +57,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ github.workspace }}/lean-work/openai-math/lean/.lake/build
-          key: trackb-oai-lake-build-${{ hashFiles('lean-work/openai-math/lean/lake-manifest.json', 'lean-work/openai-math/lean/lean-toolchain') }}
+          key: trackb-oai-lake-build-${{ hashFiles('lean-work/openai-math/lean/lake-manifest.json', 'lean-work/openai-math/lean/lean-toolchain') }}-${{ hashFiles('lean-work/openai-math/lean/**/**/*.lean', 'CircuitLowerBound.lean', 'paper2/**/**/*.lean') }}
           restore-keys: |
-            trackb-oai-lake-build-
+            trackb-oai-lake-build-${{ hashFiles('lean-work/openai-math/lean/lean-toolchain') }}-${{ hashFiles('lean-work/openai-math/lean/lake-manifest.json') }}-
 
       - name: Install elan and the pinned Lean toolchain
         working-directory: ${{ github.workspace }}/lean-work/openai-math/lean
@@ -92,7 +92,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ github.workspace }}/lean-work/openai-math/lean/.lake/build
-          key: trackb-oai-lake-build-${{ hashFiles('lean-work/openai-math/lean/lake-manifest.json', 'lean-work/openai-math/lean/lean-toolchain') }}-${{ github.run_id }}
+          key: trackb-oai-lake-build-${{ hashFiles('lean-work/openai-math/lean/lake-manifest.json', 'lean-work/openai-math/lean/lean-toolchain') }}-${{ github.run_id }}-${{ hashFiles('lean-work/openai-math/lean/**/*.lean', 'CircuitLowerBound.lean', 'paper2/**/*.lean') }}
 
       - name: Build circuit modules and compile both circuit files
         id: circuit
