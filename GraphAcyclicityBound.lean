@@ -80,7 +80,7 @@ def edgeGraph (E b : ℕ) (y : Fin (E * (2 * b)) → Bool) : SimpleGraph (Fin b 
 /-- The acyclicity function on edge lists, as a plain Boolean function on bit strings,
 in the style of Complexitylib's `elementDistinctness`. -/
 noncomputable def graphAcyclicity (E b : ℕ) (y : Fin (E * (2 * b)) → Bool) : Bool :=
-  decide (edgeGraph E b y).IsAcyclic
+  @decide (edgeGraph E b y).IsAcyclic (Classical.propDecidable _)
 
 /-! ## The label layer (plan §4)
 
