@@ -72,8 +72,8 @@ def label (E b : ℕ) (y : Fin (E * (2 * b)) → Bool) (e : Fin E) (s : Fin 2) :
     have hj := j.isLt
     have hs1 : s.val ≤ 1 := by omega
     have hsb : s.val * b ≤ b := by
-      calc s.val * b ≤ 1 * b := Nat.mul_le_mul hs1 (le_refl b)
-        _ = b := one_mul b
+      have h := Nat.mul_le_mul hs1 (le_refl b)
+       rwa [one_mul] at h
 omega⟩
 
 /-- The graph on `b`-bit labels whose edges are the `E` pairs decoded from `y`.
@@ -193,7 +193,7 @@ bit `p < 2 * w` of a `b_{x_i}` label is bit `p` of the word `x_i`, i.e. input po
 /-- The halved edge index: edge `e` of the hard family belongs to word `e / 2`. -/
 def halfIdx {w : ℕ} (e : Fin (2 ^ (w + 1))) : Fin (2 ^ w) :=
   ⟨e.val / 2, by
-  have hpow : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ' 2 w
+  have hpow : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
   have he : e.val < 2 ^ w * 2 := by
     have h1 := e.isLt
     omega  
