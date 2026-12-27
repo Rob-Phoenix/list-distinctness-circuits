@@ -70,7 +70,11 @@ def label (E b : ℕ) (y : Fin (E * (2 * b)) → Bool) (e : Fin E) (s : Fin 2) :
   fun j => Cslib.BitString.block y e ⟨s.val * b + j.val, by
     have hs := s.isLt
     have hj := j.isLt
-    omega⟩
+    have hs1 : s.val ≤ 1 := by omega
+    have hsb : s.val * b ≤ b := by
+      calc s.val * b ≤ 1 * b := Nat.mul_le_mul hs1 (le_refl b)
+        _ = b := one_mul b
+omega⟩
 
 /-- The graph on `b`-bit labels whose edges are the `E` pairs decoded from `y`.
 Vertex type is the label type itself. -/
@@ -189,10 +193,11 @@ bit `p < 2 * w` of a `b_{x_i}` label is bit `p` of the word `x_i`, i.e. input po
 /-- The halved edge index: edge `e` of the hard family belongs to word `e / 2`. -/
 def halfIdx {w : ℕ} (e : Fin (2 ^ (w + 1))) : Fin (2 ^ w) :=
   ⟨e.val / 2, by
-    have he := e.isLt
-    rw [pow_succ'] at he
+  have hpow : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ' 2 w
+  have he : e.val < 2 ^ w * 2 := by
+    have h1 := e.isLt
+    omega  
     exact Nat.div_lt_of_lt_mul he⟩
-
 /-- The substitution map for the reduction (plan §4/§5). Decodes the position through
 the block layout (`finProdFinEquiv`): edge index `e`, within-block position `q`;
 side `s = q / (2 * w + 1)`, label-bit position `p = q % (2 * w + 1)`. -/
