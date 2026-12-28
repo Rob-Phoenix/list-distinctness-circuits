@@ -369,6 +369,97 @@ def subst {N N' : ℕ} (C : Circuit N') (σ : Fin N' → Bool ⊕ Fin N) (hN : 0
 theorem subst_size {N N' : ℕ} (C : Circuit N') (σ : Fin N' → Bool ⊕ Fin N)
     (hN : 0 < N) : (C.subst σ hN).size = C.size + 2 := rfl
 
+/-- `substNode`'s node index depends only on the input node's index, not on
+the size parameter `k` (different `k` give different `Fin` types, so this is
+stated for the natural-number indices). -/
+theorem substNode_val_eq_of_val_eq {N N' : ℕ} {σ : Fin N' → Bool ⊕ Fin N}
+    {k₁ k₂ : ℕ} {j₁ : Fin (N' + k₁)} {j₂ : Fin (N' + k₂)}
+    (h : (j₁ : ℕ) = (j₂ : ℕ)) :
+    (substNode σ k₁ j₁ : ℕ) = (substNode σ k₂ j₂ : ℕ) := by
+  by_cases hlt : (j₁ : ℕ) < N'
+  · have hlt2 : (j₂ : ℕ) < N' := h ▸ hlt
+    have hfin : (⟨j₁.val, hlt⟩ : Fin N') = ⟨j₂.val, hlt2⟩ := Fin.ext h
+    unfold substNode
+    rw [dif_pos hlt, dif_pos hlt2, hfin]
+    cases σ ⟨j₂.val, hlt2⟩ with
+    | inl c => rfl
+    | inr i => simp
+  · have hge2 : ¬ (j₂ : ℕ) < N' := by omega
+    unfold substNode
+    rw [dif_neg hlt, dif_neg hge2]
+    simp only [Fin.val_mk]
+    omega
+
+/-- Constant gate `0` of the substituted circuit computes `false`. -/
+theorem subst_op_zero {N N' : ℕ} (C : Circuit N') (σ : Fin N' → Bool ⊕ Fin N)
+    (hN : 0 < N) {k : Fin (C.subst σ hN).size} (hk : (k : ℕ) = 0) :
+    (C.subst σ hN).op k = fun _ _ => false := by
+  have hk' : k = ⟨0, by have h1 := subst_size C σ hN; omega⟩ := Fin.ext hk
+  subst hk'
+  rfl
+
+/-- Constant gate `1` of the substituted circuit computes `true`. -/
+theorem subst_op_one {N N' : ℕ} (C : Circuit N') (σ : Fin N' → Bool ⊕ Fin N)
+    (hN : 0 < N) {k : Fin (C.subst σ hN).size} (hk : (k : ℕ) = 1) :
+    (C.subst σ hN).op k = fun _ _ => true := by
+  have hk' : k = ⟨1, by have h1 := subst_size C σ hN; omega⟩ := Fin.ext hk
+  subst hk'
+  rfl
+
+/-- Gate `g + 2` of the substituted circuit is gate `g` of `C`. -/
+theorem subst_op_gate {N N' : ℕ} (C : Circuit N') (σ : Fin N' → Bool ⊕ Fin N)
+    (hN : 0 < N) (g : Fin C.size) :
+    (C.subst σ hN).op
+        ⟨(g : ℕ) + 2, by have h1 := subst_size C σ hN; have h2 := g.isLt; omega⟩
+      = C.op g := by
+  have hidx : (⟨(g : ℕ) + 2 - 2, by have h2 := g.isLt; omega⟩ : Fin C.size) = g :=
+    Fin.ext (by simp)
+  simp only [subst, Fin.val_mk]
+  rw [dif_neg (by omega : ¬ ((g : ℕ) + 2) = 0),
+    dif_neg (by omega : ¬ ((g : ℕ) + 2) = 1), hidx]
+
+/-- The sources of gate `g + 2` of the substituted circuit, as node indices,
+are the `substNode` images (at size `C.size`) of gate `g`'s sources in `C`. -/
+theorem subst_src_val {N N' : ℕ} (C : Circuit N') (σ : Fin N' → Bool ⊕ Fin N)
+    (hN : 0 < N) (g : Fin C.size) (b : Bool) :
+    ((C.subst σ hN).src
+        ⟨(g : ℕ) + 2, by have h1 := subst_size C σ hN; have h2 := g.isLt; omega⟩ b
+      : ℕ)
+      = (substNode σ C.size (C.src g b) : ℕ) := by
+  cases b
+  · have e1 : ((C.subst σ hN).src₁
+          ⟨(g : ℕ) + 2, by have h1 := subst_size C σ hN; have h2 := g.isLt; omega⟩
+        : ℕ) = (substNode σ g (C.src₁ g) : ℕ) := by
+      simp only [subst, Fin.val_mk]
+      rw [dif_neg (by omega : ¬ ((g : ℕ) + 2) < 2)]
+      simp
+    have e2 : (C.src₁ g : ℕ) = (C.src g false : ℕ) := by simp [Circuit.src]
+    calc ((C.subst σ hN).src
+            ⟨(g : ℕ) + 2, by have h1 := subst_size C σ hN; have h2 := g.isLt; omega⟩
+            false : ℕ)
+        = ((C.subst σ hN).src₁
+            ⟨(g : ℕ) + 2, by have h1 := subst_size C σ hN; have h2 := g.isLt; omega⟩
+          : ℕ) := by simp [Circuit.src]
+      _ = (substNode σ g (C.src₁ g) : ℕ) := e1
+      _ = (substNode σ C.size (C.src g false) : ℕ) :=
+          substNode_val_eq_of_val_eq e2
+  · have e1 : ((C.subst σ hN).src₂
+          ⟨(g : ℕ) + 2, by have h1 := subst_size C σ hN; have h2 := g.isLt; omega⟩
+        : ℕ) = (substNode σ g (C.src₂ g) : ℕ) := by
+      simp only [subst, Fin.val_mk]
+      rw [dif_neg (by omega : ¬ ((g : ℕ) + 2) < 2)]
+      simp
+    have e2 : (C.src₂ g : ℕ) = (C.src g true : ℕ) := by simp [Circuit.src]
+    calc ((C.subst σ hN).src
+            ⟨(g : ℕ) + 2, by have h1 := subst_size C σ hN; have h2 := g.isLt; omega⟩
+            true : ℕ)
+        = ((C.subst σ hN).src₂
+            ⟨(g : ℕ) + 2, by have h1 := subst_size C σ hN; have h2 := g.isLt; omega⟩
+          : ℕ) := by simp [Circuit.src]
+      _ = (substNode σ g (C.src₂ g) : ℕ) := e1
+      _ = (substNode σ C.size (C.src g true) : ℕ) :=
+          substNode_val_eq_of_val_eq e2
+
 /-- **Node-value characterization (M3).** Every node of `C`, remapped, evaluates in
 the substituted circuit to its value in `C` on the encoded input. Proof route
 (plan §5): strong induction on node index, mirroring `node_eq_val` / `val_gate`,
@@ -377,7 +468,91 @@ theorem subst_val {N N' : ℕ} (C : Circuit N') (σ : Fin N' → Bool ⊕ Fin N)
     (y : Fin N → Bool) (j : Fin (N' + C.size)) :
     (C.subst σ hN).val y (substNode σ C.size j) =
       C.val (fun t => Sum.elim id y (σ t)) j := by
-  sorry -- M3: strong induction on node index (plan §5).
+  suffices H : ∀ i (j : Fin (N' + C.size)), (j : ℕ) = i →
+      (C.subst σ hN).val y (substNode σ C.size j) =
+        C.val (fun t => Sum.elim id y (σ t)) j from H _ j rfl
+  intro i
+  induction i using Nat.strong_induction_on with
+  | _ i ih =>
+    intro j hj
+    by_cases hin : (j : ℕ) < N'
+    · -- Input node of `C`: the encoded input at `j` is `σ j`, and
+      -- `substNode` sends `j` to its constant gate or to the named input.
+      have hC : C.val (fun t => Sum.elim id y (σ t)) j
+          = Sum.elim id y (σ ⟨j.val, hin⟩) := by simp [val, hin]
+      rw [hC]
+      cases hσ : σ ⟨j.val, hin⟩ with
+      | inl c =>
+        cases c
+        · have hnode : (substNode σ C.size j : ℕ) = N + 0 := by
+            unfold substNode
+            rw [dif_pos hin, hσ]
+            simp
+          have hgate : (C.subst σ hN).val y (N + 0) = false := by
+            have hg := (C.subst σ hN).val_gate y
+              ⟨0, by have h1 := subst_size C σ hN; omega⟩
+            rw [subst_op_zero C σ hN
+              (k := ⟨0, by have h1 := subst_size C σ hN; omega⟩) rfl] at hg
+            simpa using hg
+          rw [hnode, hσ]
+          simpa using hgate
+        · have hnode : (substNode σ C.size j : ℕ) = N + 1 := by
+            unfold substNode
+            rw [dif_pos hin, hσ]
+            simp
+          have hgate : (C.subst σ hN).val y (N + 1) = true := by
+            have hg := (C.subst σ hN).val_gate y
+              ⟨1, by have h1 := subst_size C σ hN; omega⟩
+            rw [subst_op_one C σ hN
+              (k := ⟨1, by have h1 := subst_size C σ hN; omega⟩) rfl] at hg
+            simpa using hg
+          rw [hnode, hσ]
+          simpa using hgate
+      | inr i =>
+        have hnode : (substNode σ C.size j : ℕ) = (i : ℕ) := by
+          unfold substNode
+          rw [dif_pos hin, hσ]
+          simp
+        have hval : (C.subst σ hN).val y (i : ℕ) = y i := by
+          rw [val, dite_eq_left i.isLt]
+          exact congrArg y (Fin.ext rfl)
+        rw [hnode, hσ]
+        simpa using hval
+    · -- Gate node of `C`, `j = N' + g`: `substNode` sends it to gate
+      -- `g + 2` of the substituted circuit, whose op and sources match
+      -- gate `g` of `C` (sources by the induction hypothesis).
+      set g : Fin C.size := ⟨(j : ℕ) - N', by have hj2 := j.isLt; omega⟩ with hgdef
+      have hjg : (j : ℕ) = N' + (g : ℕ) := by
+        simp only [hgdef, Fin.val_mk]
+        omega
+      have hnode : (substNode σ C.size j : ℕ) = N + ((g : ℕ) + 2) := by
+        unfold substNode
+        rw [dif_neg hin]
+        simp only [Fin.val_mk, hgdef, Fin.val_mk]
+        omega
+      have hsrc : ∀ b : Bool,
+          (C.subst σ hN).val y ((C.subst σ hN).src
+              ⟨(g : ℕ) + 2, by have h1 := subst_size C σ hN; have h2 := g.isLt; omega⟩
+              b)
+            = C.val (fun t => Sum.elim id y (σ t)) (C.src g b) := by
+        intro b
+        have e := subst_src_val C σ hN g b
+        have e2 : (C.subst σ hN).val y ((C.subst σ hN).src
+                ⟨(g : ℕ) + 2, by have h1 := subst_size C σ hN; have h2 := g.isLt; omega⟩
+                b)
+              = (C.subst σ hN).val y (substNode σ C.size (C.src g b)) :=
+          congrArg (fun m : ℕ => (C.subst σ hN).val y m) e
+        rw [e2]
+        exact ih _ (by have hlt := C.src_lt g b; omega) _ rfl
+      have hD : (C.subst σ hN).val y (N + ((g : ℕ) + 2))
+          = C.op g (C.val (fun t => Sum.elim id y (σ t)) (C.src g false))
+              (C.val (fun t => Sum.elim id y (σ t)) (C.src g true)) := by
+        have hg := (C.subst σ hN).val_gate y
+          ⟨(g : ℕ) + 2, by have h1 := subst_size C σ hN; have h2 := g.isLt; omega⟩
+        rw [subst_op_gate C σ hN g, hsrc false, hsrc true] at hg
+        simpa using hg
+      rw [hnode, hjg]
+      exact hD.trans (C.val_gate (fun t => Sum.elim id y (σ t)) g).symm
 
 /-- **Substitution lemma (M3).** The substituted circuit computes `C` pre-composed
 with the projection. Follows from `subst_val` at `j = C.out`, since `subst`'s
