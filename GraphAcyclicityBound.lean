@@ -240,7 +240,81 @@ theorem label_enc (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool) (e : Fin (2 ^ (
     (s : Fin 2) :
     label (2 ^ (w + 1)) (2 * w + 1) (enc w y) e s =
       edgePair w (fun i => Cslib.BitString.block y i) e s := by
-  sorry -- M2.1: decoding chase through `sigma` and `Cslib.BitString.block`.
+  have hblock : ∀ (m k : ℕ) (z : Fin (m * k) → Bool) (i : Fin m) (j : Fin k),
+      Cslib.BitString.block z i j = z (finProdFinEquiv (i, j)) := by
+    intro m k z i j
+    rfl -- GAP G1: see header.
+  funext p
+  have hslt : s.val < 2 := s.isLt
+  have hplt : p.val < 2 * w + 1 := p.isLt
+  have hqbd : s.val * (2 * w + 1) + p.val < 2 * (2 * w + 1) := by
+    have h1 : s.val * (2 * w + 1) ≤ 1 * (2 * w + 1) :=
+      Nat.mul_le_mul (by omega) (le_refl _)
+    omega
+  have hdiv : (s.val * (2 * w + 1) + p.val) / (2 * w + 1) = s.val := by
+    have h1 : s.val * (2 * w + 1) + p.val = p.val + (2 * w + 1) * s.val := by ring
+    rw [h1, Nat.add_mul_div_left _ _ (show 0 < 2 * w + 1 by omega),
+      Nat.div_eq_of_lt hplt, zero_add]
+  have hmod : (s.val * (2 * w + 1) + p.val) % (2 * w + 1) = p.val := by
+    have h1 : s.val * (2 * w + 1) + p.val = p.val + (2 * w + 1) * s.val := by ring
+    rw [h1, Nat.add_mul_mod_self_left, Nat.mod_eq_of_lt hplt]
+  have hp' : (⟨(s.val * (2 * w + 1) + p.val) % (2 * w + 1),
+      Nat.mod_lt _ (show 0 < 2 * w + 1 by omega)⟩ : Fin (2 * w + 1)) = p :=
+    Fin.ext hmod
+  -- `sigma` at the position `finProdFinEquiv (e, ⟨s.val * (2*w+1) + p.val, _⟩)`
+  -- decodes to edge `e`, side `s.val`, bit `p` (via `hdiv` / `hmod` / `hp'`).
+  have hsig : sigma w (finProdFinEquiv (e, ⟨s.val * (2 * w + 1) + p.val, hqbd⟩)) =
+      if e.val % 2 = 0 then
+        .inl (if s.val = 0 then rootLabel w p else aLabel w (halfIdx e) p)
+      else if s.val = 0 then
+        .inl (aLabel w (halfIdx e) p)
+      else if hp : (p : ℕ) = 2 * w then .inl true
+      else .inr (finProdFinEquiv (halfIdx e, ⟨p.val, by omega⟩)) := by
+    unfold sigma
+    rw [Equiv.symm_apply_apply]
+    dsimp only
+    rw [hdiv, hp']
+  show Cslib.BitString.block (enc w y) e ⟨s.val * (2 * w + 1) + p.val, hqbd⟩ =
+    edgePair w (fun i => Cslib.BitString.block y i) e s p
+  rw [hblock]
+  show Sum.elim id y (sigma w (finProdFinEquiv (e, ⟨s.val * (2 * w + 1) + p.val, hqbd⟩))) =
+    edgePair w (fun i => Cslib.BitString.block y i) e s p
+  rw [hsig]
+  unfold edgePair
+  dsimp only
+  by_cases he : e.val % 2 = 0
+  · rw [if_pos he]
+    rcases (show s.val = 0 ∨ s.val = 1 by omega) with hs | hs
+    · have hs0 : s = 0 := Fin.ext hs
+      rw [if_pos hs, if_pos hs0]
+      rfl
+    · have hsne : s ≠ 0 := by
+        intro hcon
+        have h2 := congrArg Fin.val hcon
+        rw [hs] at h2
+        exact one_ne_zero h2
+      rw [if_neg (show ¬ s.val = 0 by omega), if_neg hsne]
+      rfl
+  · rw [if_neg he]
+    rcases (show s.val = 0 ∨ s.val = 1 by omega) with hs | hs
+    · have hs0 : s = 0 := Fin.ext hs
+      rw [if_pos hs, if_pos hs0]
+      rfl
+    · have hsne : s ≠ 0 := by
+        intro hcon
+        have h2 := congrArg Fin.val hcon
+        rw [hs] at h2
+        exact one_ne_zero h2
+      rw [if_neg (show ¬ s.val = 0 by omega), if_neg hsne]
+      by_cases hp : (p : ℕ) = 2 * w
+      · rw [dif_pos hp]
+        show (true : Bool) = bLabel w (Cslib.BitString.block y (halfIdx e)) p
+        exact (bLabel_of_val_eq _ hp).symm
+      · have hplt2 : p.val < 2 * w := by omega
+        rw [dif_neg hp]
+        show y (finProdFinEquiv (halfIdx e, ⟨p.val, by omega⟩)) =
+          bLabel w (Cslib.BitString.block y (halfIdx e)) p
+        rw [bLabel_apply_of_lt _ hplt2, hblock]
 
 /-! ## The combinatorial core (plan §6) — statements; proofs are M4. -/
 
