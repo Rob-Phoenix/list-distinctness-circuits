@@ -449,7 +449,7 @@ jobs:
             lake env lean -o .lake/build/lib/lean/GraphAcyclicityBound.olean GraphAcyclicityBound.lean
             echo "== leanchecker --fresh =="
             time lake env leanchecker -v --fresh GraphAcyclicityBound
-        time lake env leanchecker -v --fresh CircuitLowerBound
+          time lake env leanchecker -v --fresh CircuitLowerBound
           } 2>&1 | tee "$GITHUB_WORKSPACE/paper2-build.log"
 
       - name: Fallback — retry compile with explicit LEAN_PATH (only if the circuit step failed)
@@ -463,7 +463,7 @@ jobs:
             export LEAN_PATH="$PWD/.lake/build/lib/lean:$LEAN_PATH"
             lake env lean -o .lake/build/lib/lean/GraphAcyclicityBound.olean GraphAcyclicityBound.lean
             time lake env leanchecker -v --fresh GraphAcyclicityBound
-        time lake env leanchecker -v --fresh CircuitLowerBound
+          time lake env leanchecker -v --fresh CircuitLowerBound
           } 2>&1 | tee "$GITHUB_WORKSPACE/paper2-build-fallback.log"
 
       - name: Sorry inventory (report only at M2 stage)
