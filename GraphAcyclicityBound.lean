@@ -196,7 +196,7 @@ bit `p < 2 * w` of a `b_{x_i}` label is bit `p` of the word `x_i`, i.e. input po
 def halfIdx {w : ℕ} (e : Fin (2 ^ (w + 1))) : Fin (2 ^ w) :=
   ⟨e.val / 2, by
     have hpow : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
-    have he : e.val < 2 ^ w * 2 := by
+    have he : e.val < 2 * 2 ^ w := by
       have h1 := e.isLt
       omega
     exact Nat.div_lt_of_lt_mul he⟩
