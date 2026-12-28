@@ -270,10 +270,7 @@ theorem label_enc (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool) (e : Fin (2 ^ (
         .inl (aLabel w (halfIdx e) p)
       else if hp : (p : ℕ) = 2 * w then .inl true
       else .inr (finProdFinEquiv (halfIdx e, ⟨p.val, by omega⟩)) := by
-    unfold sigma
-    rw [Equiv.symm_apply_apply]
-    dsimp only
-    rw [hdiv, hp']
+    simp only [sigma, Equiv.symm_apply_apply, hdiv, hmod]
   show Cslib.BitString.block (enc w y) e ⟨s.val * (2 * w + 1) + p.val, hqbd⟩ =
     edgePair w (fun i => Cslib.BitString.block y i) e s p
   rw [hblock]
@@ -283,35 +280,35 @@ theorem label_enc (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool) (e : Fin (2 ^ (
   unfold edgePair
   dsimp only
   by_cases he : e.val % 2 = 0
-  · rw [if_pos he]
+  · simp only [if_pos he]
     rcases (show s.val = 0 ∨ s.val = 1 by omega) with hs | hs
     · have hs0 : s = 0 := Fin.ext hs
-      rw [if_pos hs, if_pos hs0]
+      simp only [if_pos hs, if_pos hs0]
       rfl
     · have hsne : s ≠ 0 := by
         intro hcon
         have h2 := congrArg Fin.val hcon
         rw [hs] at h2
         exact one_ne_zero h2
-      rw [if_neg (show ¬ s.val = 0 by omega), if_neg hsne]
+      simp only [if_neg (show ¬ s.val = 0 by omega), if_neg hsne]
       rfl
-  · rw [if_neg he]
+  · simp only [if_neg he]
     rcases (show s.val = 0 ∨ s.val = 1 by omega) with hs | hs
     · have hs0 : s = 0 := Fin.ext hs
-      rw [if_pos hs, if_pos hs0]
+      simp only [if_pos hs, if_pos hs0]
       rfl
     · have hsne : s ≠ 0 := by
         intro hcon
         have h2 := congrArg Fin.val hcon
         rw [hs] at h2
         exact one_ne_zero h2
-      rw [if_neg (show ¬ s.val = 0 by omega), if_neg hsne]
+      simp only [if_neg (show ¬ s.val = 0 by omega), if_neg hsne]
       by_cases hp : (p : ℕ) = 2 * w
-      · rw [dif_pos hp]
+      · simp only [dif_pos hp]
         show (true : Bool) = bLabel w (Cslib.BitString.block y (halfIdx e)) p
         exact (bLabel_of_val_eq _ hp).symm
       · have hplt2 : p.val < 2 * w := by omega
-        rw [dif_neg hp]
+        simp only [dif_neg hp]
         show y (finProdFinEquiv (halfIdx e, ⟨p.val, by omega⟩)) =
           bLabel w (Cslib.BitString.block y (halfIdx e)) p
         rw [bLabel_apply_of_lt _ hplt2, hblock]
