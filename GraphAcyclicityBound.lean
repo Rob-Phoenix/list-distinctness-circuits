@@ -581,7 +581,8 @@ output node is `substNode σ C.size C.out` by construction. -/
 theorem subst_eval {N N' : ℕ} (C : Circuit N') (σ : Fin N' → Bool ⊕ Fin N) (hN : 0 < N)
     (y : Fin N → Bool) :
     (C.subst σ hN).eval y = C.eval (fun t => Sum.elim id y (σ t)) := by
-  sorry -- M3: `subst_val` at the output node.
+  unfold Circuit.eval
+  exact subst_val C σ hN y C.out
 
 end Circuit
 
