@@ -323,14 +323,9 @@ theorem label_enc_zero (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool)
       if e.val % 2 = 0 then rootLabel w else aLabel w (halfIdx e) := by
   rw [label_enc]
   unfold edgePair
-  split_ifs with hC hs
-  all_goals first | rfl | exact absurd rfl hs | exact absurd rfl hC
-  -- Route (a) fix (a): the staged `by_cases he <;> simp [he]` left the inner
-  -- `if s = 0` at `s = (0 : Fin 2)` to `simp`'s discretion. `split_ifs` splits
-  -- BOTH the outer `e.val % 2 = 0` if (shared with the goal's RHS) and the
-  -- inner `if (0 : Fin 2) = 0` in one pass; the two contradictory cases carry
-  -- `hs : ¬ ((0 : Fin 2) = 0)` and die by `absurd rfl hs`, the two genuine
-  -- cases are `rfl` (the second up to beta in the `bLabel` argument).
+  by_cases he : e.val % 2 = 0 <;> simp [he]
+    -- ⚠ the `if s = 0` inside `edgePair` at `s = (0 : Fin 2)` must reduce by
+    -- `if_pos rfl`; if `simp` does not close it, use `split_ifs` + `Fin.ext` facts.
 
 theorem label_enc_one (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool)
     (e : Fin (2 ^ (w + 1))) :
@@ -339,12 +334,9 @@ theorem label_enc_one (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool)
         else bLabel w (Cslib.BitString.block y (halfIdx e)) := by
   rw [label_enc]
   unfold edgePair
-  split_ifs with hC hs
-  all_goals first | rfl | exact absurd hs (by decide) | exact absurd hC (by decide)
-  -- Route (a) fix (b): same `split_ifs` treatment. The inner condition is now
-  -- `(1 : Fin 2) = 0`; the two contradictory cases carry `hs : (1 : Fin 2) = 0`
-  -- and die by `absurd hs (by decide)` — the `if_neg (by decide)`-style
-  -- discharge the draft's note called for, applied to the split hypothesis.
+  by_cases he : e.val % 2 = 0 <;> simp [he]
+    -- ⚠ `if (1 : Fin 2) = 0` needs `if_neg (by decide)`-style discharge.
+  
 
 /-- Edges `2 * i` and `2 * i + 1` realize the two pairs for word `i`,
     with the right `halfIdx`. -/
