@@ -315,10 +315,6 @@ theorem label_enc (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool) (e : Fin (2 ^ (
 
 /-! ## The combinatorial core (plan §6) — statements; proofs are M4. -/
 
-/-- **Core lemma (M4).** The hard-family graph is acyclic iff the words are pairwise
-distinct — where the right side is the exact unfolding of
-`Cslib.Circuits.Boolean.elementDistinctness` verified at the pin:
-`elementDistinctness m k = fun x => decide (Function.Injective (Cslib.BitString.block x))`. -/
 /-- Endpoint labels of edge `e`, computed from `label_enc` + `edgePair` unfolding.
     `s = 0` / `s = 1` cases of `edgePair`. -/
 theorem label_enc_zero (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool)
@@ -451,6 +447,10 @@ theorem edgeGraph_adj (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool)
           have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
           omega⟩, by rw [h0, h1]; exact ⟨hv.symm, hu.symm⟩⟩
 
+/-- **Core lemma (M4).** The hard-family graph is acyclic iff the words are pairwise
+distinct — where the right side is the exact unfolding of
+`Cslib.Circuits.Boolean.elementDistinctness` verified at the pin:
+`elementDistinctness m k = fun x => decide (Function.Injective (Cslib.BitString.block x))`. -/
 theorem acyclic_iff_nodup (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool) :
     (edgeGraph (2 ^ (w + 1)) (2 * w + 1) (enc w y)).IsAcyclic ↔
       Function.Injective (Cslib.BitString.block y) := by
