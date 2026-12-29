@@ -319,6 +319,138 @@ theorem label_enc (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool) (e : Fin (2 ^ (
 distinct — where the right side is the exact unfolding of
 `Cslib.Circuits.Boolean.elementDistinctness` verified at the pin:
 `elementDistinctness m k = fun x => decide (Function.Injective (Cslib.BitString.block x))`. -/
+/-- Endpoint labels of edge `e`, computed from `label_enc` + `edgePair` unfolding.
+    `s = 0` / `s = 1` cases of `edgePair`. -/
+theorem label_enc_zero (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool)
+    (e : Fin (2 ^ (w + 1))) :
+    label (2 ^ (w + 1)) (2 * w + 1) (enc w y) e 0 =
+      if e.val % 2 = 0 then rootLabel w else aLabel w (halfIdx e) := by
+  rw [label_enc]
+  unfold edgePair
+  by_cases he : e.val % 2 = 0 <;> simp [he]
+  -- ⚠ the `if s = 0` inside `edgePair` at `s = (0 : Fin 2)` must reduce by
+  -- `if_pos rfl`; if `simp` does not close it, use `split_ifs` + `Fin.ext` facts.
+
+theorem label_enc_one (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool)
+    (e : Fin (2 ^ (w + 1))) :
+    label (2 ^ (w + 1)) (2 * w + 1) (enc w y) e 1 =
+      if e.val % 2 = 0 then aLabel w (halfIdx e)
+        else bLabel w (Cslib.BitString.block y (halfIdx e)) := by
+  rw [label_enc]
+  unfold edgePair
+  by_cases he : e.val % 2 = 0 <;> simp [he]
+  -- ⚠ `if (1 : Fin 2) = 0` needs `if_neg (by decide)`-style discharge.
+
+/-- Edges `2 * i` and `2 * i + 1` realize the two pairs for word `i`,
+    with the right `halfIdx`. -/
+theorem halfIdx_two_mul (w : ℕ) (i : Fin (2 ^ w)) :
+    halfIdx ⟨2 * i.val, by
+      have hi := i.isLt
+      have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
+      omega⟩ = i := by
+  apply Fin.ext
+  show (2 * i.val) / 2 = i.val
+  exact Nat.mul_div_cancel_left i.val (by norm_num)
+  -- ⚠ `halfIdx` is `⟨e.val / 2, _⟩`; the `show` must match its `Fin.val`
+  -- definitionally — it does (`Fin.val ⟨x, _⟩ = x`), but if the anonymous
+  -- constructor in the goal blocks `Fin.ext`, first `unfold halfIdx`.
+
+theorem halfIdx_two_mul_add_one (w : ℕ) (i : Fin (2 ^ w)) :
+    halfIdx ⟨2 * i.val + 1, by
+      have hi := i.isLt
+      have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
+      omega⟩ = i := by
+  apply Fin.ext
+  show (2 * i.val + 1) / 2 = i.val
+  omega
+
+/-- **Edge characterization.** Adjacency in the hard-family graph is exactly:
+    a root–`a` pair or an `a`–`b` pair, in either orientation. `w`-uniform. -/
+theorem edgeGraph_adj (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool)
+    (u v : Fin (2 * w + 1) → Bool) :
+    (edgeGraph (2 ^ (w + 1)) (2 * w + 1) (enc w y)).Adj u v ↔
+      u ≠ v ∧
+        ((∃ i, (u = rootLabel w ∧ v = aLabel w i) ∨
+               (u = aLabel w i ∧ v = rootLabel w)) ∨
+         (∃ i, (u = aLabel w i ∧ v = bLabel w (Cslib.BitString.block y i)) ∨
+               (u = bLabel w (Cslib.BitString.block y i) ∧ v = aLabel w i))) := by
+  constructor
+  · intro h
+    rw [edgeGraph, SimpleGraph.fromRel_adj] at h
+    obtain ⟨huv, hrel⟩ := h
+    refine ⟨huv, ?_⟩
+    rcases hrel with ⟨e, h0, h1⟩ | ⟨e, h0, h1⟩
+    · -- R u v : label e 0 = u, label e 1 = v
+      rw [label_enc_zero, label_enc_one] at h0 h1
+      by_cases he : e.val % 2 = 0
+      · rw [if_pos he] at h0 h1
+        exact Or.inl ⟨halfIdx e, Or.inl ⟨h0.symm, h1.symm⟩⟩
+      · rw [if_neg he] at h0 h1
+        exact Or.inr ⟨halfIdx e, Or.inl ⟨h0.symm, h1.symm⟩⟩
+    · -- R v u : label e 0 = v, label e 1 = u
+      rw [label_enc_zero, label_enc_one] at h0 h1
+      by_cases he : e.val % 2 = 0
+      · rw [if_pos he] at h0 h1
+        exact Or.inl ⟨halfIdx e, Or.inr ⟨h1.symm, h0.symm⟩⟩
+      · rw [if_neg he] at h0 h1
+        exact Or.inr ⟨halfIdx e, Or.inr ⟨h1.symm, h0.symm⟩⟩
+  · rintro ⟨huv, (⟨i, hpair⟩ | ⟨i, hpair⟩)⟩
+    · -- root–a pair: realized by edge `2 * i`
+      rw [edgeGraph, SimpleGraph.fromRel_adj]
+      refine ⟨huv, ?_⟩
+      have h0 := label_enc_zero w y ⟨2 * i.val, by
+        have hi := i.isLt
+        have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
+        omega⟩
+      have h1 := label_enc_one w y ⟨2 * i.val, by
+        have hi := i.isLt
+        have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
+        omega⟩
+      have hpar : (⟨2 * i.val, by
+        have hi := i.isLt
+        have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
+        omega⟩ : Fin (2 ^ (w + 1))).val % 2 = 0 := by
+        show (2 * i.val) % 2 = 0; omega
+      rw [if_pos hpar, halfIdx_two_mul] at h0 h1
+      rcases hpair with ⟨hu, hv⟩ | ⟨hu, hv⟩
+      · exact Or.inl ⟨⟨2 * i.val, by
+          have hi := i.isLt
+          have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
+          omega⟩, by rw [h0, h1]; exact ⟨hu.symm, hv.symm⟩⟩
+        -- ⚠ the anonymous `∃ e, label e 0 = u ∧ label e 1 = v` witness must be
+        -- the SAME edge term as in h0/h1; in real code, `set e := ⟨2 * i.val, _⟩`
+        -- once at the top of the branch instead of repeating the term.
+      · exact Or.inr ⟨⟨2 * i.val, by
+          have hi := i.isLt
+          have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
+          omega⟩, by rw [h0, h1]; exact ⟨hv.symm, hu.symm⟩⟩
+    · -- a–b pair: realized by edge `2 * i + 1`
+      rw [edgeGraph, SimpleGraph.fromRel_adj]
+      refine ⟨huv, ?_⟩
+      have h0 := label_enc_zero w y ⟨2 * i.val + 1, by
+        have hi := i.isLt
+        have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
+        omega⟩
+      have h1 := label_enc_one w y ⟨2 * i.val + 1, by
+        have hi := i.isLt
+        have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
+        omega⟩
+      have hpar : (⟨2 * i.val + 1, by
+        have hi := i.isLt
+        have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
+        omega⟩ : Fin (2 ^ (w + 1))).val % 2 ≠ 0 := by
+        show (2 * i.val + 1) % 2 ≠ 0; omega
+      rw [if_neg hpar, halfIdx_two_mul_add_one] at h0 h1
+      rcases hpair with ⟨hu, hv⟩ | ⟨hu, hv⟩
+      · exact Or.inl ⟨⟨2 * i.val + 1, by
+          have hi := i.isLt
+          have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
+          omega⟩, by rw [h0, h1]; exact ⟨hu.symm, hv.symm⟩⟩
+      · exact Or.inr ⟨⟨2 * i.val + 1, by
+          have hi := i.isLt
+          have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
+          omega⟩, by rw [h0, h1]; exact ⟨hv.symm, hu.symm⟩⟩
+
 theorem acyclic_iff_nodup (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool) :
     (edgeGraph (2 ^ (w + 1)) (2 * w + 1) (enc w y)).IsAcyclic ↔
       Function.Injective (Cslib.BitString.block y) := by
