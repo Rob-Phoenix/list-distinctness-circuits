@@ -323,9 +323,14 @@ theorem label_enc_zero (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool)
       if e.val % 2 = 0 then rootLabel w else aLabel w (halfIdx e) := by
   rw [label_enc]
   unfold edgePair
-  by_cases he : e.val % 2 = 0 <;> simp [he]
-  -- ⚠ the `if s = 0` inside `edgePair` at `s = (0 : Fin 2)` must reduce by
-  -- `if_pos rfl`; if `simp` does not close it, use `split_ifs` + `Fin.ext` facts.
+  split_ifs with hC hs
+  all_goals first | rfl | exact absurd rfl hs | exact absurd rfl hC
+  -- Route (a) fix (a): the staged `by_cases he <;> simp [he]` left the inner
+  -- `if s = 0` at `s = (0 : Fin 2)` to `simp`'s discretion. `split_ifs` splits
+  -- BOTH the outer `e.val % 2 = 0` if (shared with the goal's RHS) and the
+  -- inner `if (0 : Fin 2) = 0` in one pass; the two contradictory cases carry
+  -- `hs : ¬ ((0 : Fin 2) = 0)` and die by `absurd rfl hs`, the two genuine
+  -- cases are `rfl` (the second up to beta in the `bLabel` argument).
 
 theorem label_enc_one (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool)
     (e : Fin (2 ^ (w + 1))) :
@@ -334,8 +339,12 @@ theorem label_enc_one (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool)
         else bLabel w (Cslib.BitString.block y (halfIdx e)) := by
   rw [label_enc]
   unfold edgePair
-  by_cases he : e.val % 2 = 0 <;> simp [he]
-  -- ⚠ `if (1 : Fin 2) = 0` needs `if_neg (by decide)`-style discharge.
+  split_ifs with hC hs
+  all_goals first | rfl | exact absurd hs (by decide) | exact absurd hC (by decide)
+  -- Route (a) fix (b): same `split_ifs` treatment. The inner condition is now
+  -- `(1 : Fin 2) = 0`; the two contradictory cases carry `hs : (1 : Fin 2) = 0`
+  -- and die by `absurd hs (by decide)` — the `if_neg (by decide)`-style
+  -- discharge the draft's note called for, applied to the split hypothesis.
 
 /-- Edges `2 * i` and `2 * i + 1` realize the two pairs for word `i`,
     with the right `halfIdx`. -/
@@ -344,18 +353,22 @@ theorem halfIdx_two_mul (w : ℕ) (i : Fin (2 ^ w)) :
       have hi := i.isLt
       have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
       omega⟩ = i := by
+  unfold halfIdx
   apply Fin.ext
   show (2 * i.val) / 2 = i.val
-  exact Nat.mul_div_cancel_left i.val (by norm_num)
-  -- ⚠ `halfIdx` is `⟨e.val / 2, _⟩`; the `show` must match its `Fin.val`
-  -- definitionally — it does (`Fin.val ⟨x, _⟩ = x`), but if the anonymous
-  -- constructor in the goal blocks `Fin.ext`, first `unfold halfIdx`.
+  omega
+  -- Route (a) fix (c): `unfold halfIdx` first, so the goal is the anonymous
+  -- constructor and the `show` only needs the projection reduction
+  -- `Fin.val ⟨x, _⟩ = x`. The arithmetic closes by `omega` instead of
+  -- `Nat.mul_div_cancel_left`, whose exact signature is one less thing to
+  -- depend on.
 
 theorem halfIdx_two_mul_add_one (w : ℕ) (i : Fin (2 ^ w)) :
     halfIdx ⟨2 * i.val + 1, by
       have hi := i.isLt
       have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
       omega⟩ = i := by
+  unfold halfIdx
   apply Fin.ext
   show (2 * i.val + 1) / 2 = i.val
   omega
@@ -377,75 +390,85 @@ theorem edgeGraph_adj (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool)
     refine ⟨huv, ?_⟩
     rcases hrel with ⟨e, h0, h1⟩ | ⟨e, h0, h1⟩
     · -- R u v : label e 0 = u, label e 1 = v
-      rw [label_enc_zero, label_enc_one] at h0 h1
+      rw [label_enc_zero] at h0
+      rw [label_enc_one] at h1
       by_cases he : e.val % 2 = 0
-      · rw [if_pos he] at h0 h1
+      · rw [if_pos he] at h0
+        rw [if_pos he] at h1
         exact Or.inl ⟨halfIdx e, Or.inl ⟨h0.symm, h1.symm⟩⟩
-      · rw [if_neg he] at h0 h1
+      · rw [if_neg he] at h0
+        rw [if_neg he] at h1
         exact Or.inr ⟨halfIdx e, Or.inl ⟨h0.symm, h1.symm⟩⟩
     · -- R v u : label e 0 = v, label e 1 = u
-      rw [label_enc_zero, label_enc_one] at h0 h1
+      rw [label_enc_zero] at h0
+      rw [label_enc_one] at h1
       by_cases he : e.val % 2 = 0
-      · rw [if_pos he] at h0 h1
+      · rw [if_pos he] at h0
+        rw [if_pos he] at h1
         exact Or.inl ⟨halfIdx e, Or.inr ⟨h1.symm, h0.symm⟩⟩
-      · rw [if_neg he] at h0 h1
+      · rw [if_neg he] at h0
+        rw [if_neg he] at h1
         exact Or.inr ⟨halfIdx e, Or.inr ⟨h1.symm, h0.symm⟩⟩
+    -- Route (a) fix (forward): the staged `rw [label_enc_zero, label_enc_one]
+    -- at h0 h1` cannot work — `label_enc_zero`'s pattern `label … e 0` does not
+    -- occur in `h1` (`label … e 1 = v` / `= u`), and `rw … at h0 h1` fails if
+    -- any rule misses in any location (the run-16 384/391 errors). The
+    -- `if_pos`/`if_neg` rewrites are split per hypothesis for the same reason:
+    -- `if_pos he`'s branch metavariables instantiate differently in `h0` and
+    -- `h1`, so one combined call would hunt for `h0`'s branch shape in `h1`.
   · rintro ⟨huv, (⟨i, hpair⟩ | ⟨i, hpair⟩)⟩
     · -- root–a pair: realized by edge `2 * i`
       rw [edgeGraph, SimpleGraph.fromRel_adj]
       refine ⟨huv, ?_⟩
-      have h0 := label_enc_zero w y ⟨2 * i.val, by
+      set e : Fin (2 ^ (w + 1)) := ⟨2 * i.val, by
         have hi := i.isLt
         have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
-        omega⟩
-      have h1 := label_enc_one w y ⟨2 * i.val, by
-        have hi := i.isLt
-        have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
-        omega⟩
-      have hpar : (⟨2 * i.val, by
-        have hi := i.isLt
-        have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
-        omega⟩ : Fin (2 ^ (w + 1))).val % 2 = 0 := by
-        show (2 * i.val) % 2 = 0; omega
-      rw [if_pos hpar, halfIdx_two_mul] at h0 h1
+        omega⟩ with he_def
+      have h0 := label_enc_zero w y e
+      have h1 := label_enc_one w y e
+      have hpar : e.val % 2 = 0 := by
+        show (2 * i.val) % 2 = 0
+        omega
+      have hhalf : halfIdx e = i := halfIdx_two_mul w i
+      rw [if_pos hpar] at h0
+      rw [if_pos hpar] at h1
+      rw [hhalf] at h1
       rcases hpair with ⟨hu, hv⟩ | ⟨hu, hv⟩
-      · exact Or.inl ⟨⟨2 * i.val, by
-          have hi := i.isLt
-          have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
-          omega⟩, by rw [h0, h1]; exact ⟨hu.symm, hv.symm⟩⟩
-        -- ⚠ the anonymous `∃ e, label e 0 = u ∧ label e 1 = v` witness must be
-        -- the SAME edge term as in h0/h1; in real code, `set e := ⟨2 * i.val, _⟩`
-        -- once at the top of the branch instead of repeating the term.
-      · exact Or.inr ⟨⟨2 * i.val, by
-          have hi := i.isLt
-          have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
-          omega⟩, by rw [h0, h1]; exact ⟨hv.symm, hu.symm⟩⟩
+      · exact Or.inl ⟨e, by rw [h0, h1]; exact ⟨hu.symm, hv.symm⟩⟩
+      · exact Or.inr ⟨e, by rw [h0, h1]; exact ⟨hv.symm, hu.symm⟩⟩
+      -- Route (a) fix (d): the edge is hoisted ONCE via `set`, per the draft's
+      -- engineering note, so `h0`, `h1`, `hpar` and the `∃`-witness are the
+      -- SAME term `e` (the staged code repeated the anonymous-constructor
+      -- term — with its tactic proof — six times, and `rw` matching across
+      -- those copies is exactly what is fragile). `hhalf` is obtained by
+      -- defeq ascription from `halfIdx_two_mul` (proof irrelevance + the
+      -- `set` let-value), NOT by rewriting with it: after `if_pos`, `h0`'s
+      -- RHS is `rootLabel w`, which contains no `halfIdx` at all, so the
+      -- staged `rw […, halfIdx_two_mul] at h0 h1` must fail in `h0` (the
+      -- run-16 414 error). `hhalf` is therefore rewritten in `h1` only.
     · -- a–b pair: realized by edge `2 * i + 1`
       rw [edgeGraph, SimpleGraph.fromRel_adj]
       refine ⟨huv, ?_⟩
-      have h0 := label_enc_zero w y ⟨2 * i.val + 1, by
+      set e : Fin (2 ^ (w + 1)) := ⟨2 * i.val + 1, by
         have hi := i.isLt
         have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
-        omega⟩
-      have h1 := label_enc_one w y ⟨2 * i.val + 1, by
-        have hi := i.isLt
-        have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
-        omega⟩
-      have hpar : (⟨2 * i.val + 1, by
-        have hi := i.isLt
-        have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
-        omega⟩ : Fin (2 ^ (w + 1))).val % 2 ≠ 0 := by
-        show (2 * i.val + 1) % 2 ≠ 0; omega
-      rw [if_neg hpar, halfIdx_two_mul_add_one] at h0 h1
+        omega⟩ with he_def
+      have h0 := label_enc_zero w y e
+      have h1 := label_enc_one w y e
+      have hpar : e.val % 2 ≠ 0 := by
+        show (2 * i.val + 1) % 2 ≠ 0
+        omega
+      have hhalf : halfIdx e = i := halfIdx_two_mul_add_one w i
+      rw [if_neg hpar] at h0
+      rw [if_neg hpar] at h1
+      rw [hhalf] at h0
+      rw [hhalf] at h1
       rcases hpair with ⟨hu, hv⟩ | ⟨hu, hv⟩
-      · exact Or.inl ⟨⟨2 * i.val + 1, by
-          have hi := i.isLt
-          have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
-          omega⟩, by rw [h0, h1]; exact ⟨hu.symm, hv.symm⟩⟩
-      · exact Or.inr ⟨⟨2 * i.val + 1, by
-          have hi := i.isLt
-          have : (2 : ℕ) ^ (w + 1) = 2 ^ w * 2 := pow_succ 2 w
-          omega⟩, by rw [h0, h1]; exact ⟨hv.symm, hu.symm⟩⟩
+      · exact Or.inl ⟨e, by rw [h0, h1]; exact ⟨hu.symm, hv.symm⟩⟩
+      · exact Or.inr ⟨e, by rw [h0, h1]; exact ⟨hv.symm, hu.symm⟩⟩
+      -- Route (a) fix (d), second branch: same hoisting. Here BOTH `h0`
+      -- (`aLabel w (halfIdx e)`) and `h1` (`bLabel w (block y (halfIdx e))`)
+      -- contain `halfIdx e` after `if_neg`, so `hhalf` is rewritten in both.
 
 /-- **Core lemma (M4).** The hard-family graph is acyclic iff the words are pairwise
 distinct — where the right side is the exact unfolding of
