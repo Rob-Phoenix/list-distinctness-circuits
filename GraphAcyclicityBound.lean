@@ -462,6 +462,458 @@ theorem edgeGraph_adj (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool)
       -- (`aLabel w (halfIdx e)`) and `h1` (`bLabel w (block y (halfIdx e))`)
       -- contain `halfIdx e` after `if_neg`, so `hhalf` is rewritten in both.
 
+private theorem sym2_ne_of_fst_ne {α : Type*} {x y u v : α} (hxu : x ≠ u) (hxv : x ≠ v) :
+    s(x, y) ≠ s(u, v) := by
+  intro h
+  rw [Sym2.eq, Sym2.rel_iff] at h
+  rcases h with ⟨h1, -⟩ | ⟨h1, -⟩
+  · exact hxu h1
+  · exact hxv h1
+
+/-- An unordered pair differs from another as soon as its SECOND endpoint
+differs from both endpoints of the other. -/
+private theorem sym2_ne_of_snd_ne {α : Type*} {x y u v : α} (hyu : y ≠ u) (hyv : y ≠ v) :
+    s(x, y) ≠ s(u, v) := by
+  intro h
+  rw [Sym2.eq, Sym2.rel_iff] at h
+  rcases h with ⟨-, h2⟩ | ⟨-, h2⟩
+  · exact hyv h2
+  · exact hyu h2
+
+/-- **Walk lift to an induced subgraph (transfer, part 1).** Any walk in `G`
+whose start vertex lies in `s` lifts to a walk in `G.induce s` with the same
+support and the same edges, provided `s` contains both endpoints of every
+`G`-edge. Proved by induction on the walk; no Mathlib induce/walk API beyond
+`induce_adj` (an `Iff.rfl` at the pin era) is used. -/
+private theorem walk_lift_to_induce {V : Type*} {G : SimpleGraph V} {s : Set V}
+    (hs : ∀ ⦃u v : V⦄, G.Adj u v → u ∈ s ∧ v ∈ s) :
+    ∀ ⦃u v : V⦄ (p : G.Walk u v) (hu : u ∈ s),
+      ∃ (hv : v ∈ s) (p' : (G.induce s).Walk ⟨u, hu⟩ ⟨v, hv⟩),
+        p'.support.map Subtype.val = p.support ∧
+        p'.edges.map (Sym2.map Subtype.val) = p.edges := by
+  have hmk : ∀ a b : s, Sym2.map Subtype.val s(a, b) = s(a.val, b.val) :=
+    fun a b => rfl -- ⚠ definitional (item 14 of the header); fallback `Sym2.map_mk`.
+  intro u v p
+  induction p with
+  | nil =>
+    intro hu
+    exact ⟨hu, SimpleGraph.Walk.nil, by simp, by simp⟩
+  | cons hadj p ih =>
+    intro hu
+    obtain ⟨-, hw⟩ := hs hadj
+    obtain ⟨hv, p', hsupp, hedges⟩ := ih hw
+    refine ⟨hv, SimpleGraph.Walk.cons (SimpleGraph.induce_adj.mpr hadj) p', ?_, ?_⟩
+    · simp only [SimpleGraph.Walk.support_cons, List.map_cons, hsupp]
+    · simp only [SimpleGraph.Walk.edges_cons, List.map_cons, hmk, hedges]
+
+/-- **Transfer (part 2).** If every `G`-edge has both endpoints in `s` and the
+induced subgraph on `s` is acyclic, then `G` is acyclic: a `G`-cycle starts at
+an endpoint of its first edge, hence in `s`, lifts to the induced subgraph by
+`walk_lift_to_induce`, and `IsCycle` transports along the lift because it is
+defined from `edges`, `support` and `IsTrail`, all preserved by the lift. -/
+private theorem isAcyclic_of_isAcyclic_induce {V : Type*} {G : SimpleGraph V} {s : Set V}
+    (hs : ∀ ⦃u v : V⦄, G.Adj u v → u ∈ s ∧ v ∈ s)
+    (h : (G.induce s).IsAcyclic) : G.IsAcyclic := by
+  intro v c hc
+  have hlen : 3 ≤ c.length := hc.three_le_length
+  cases c with
+  | nil =>
+    rw [SimpleGraph.Walk.length_nil] at hlen
+    omega
+  | cons hadj c' =>
+    obtain ⟨hv, -⟩ := hs hadj
+    obtain ⟨-, c'', hsupp, hedges⟩ :=
+      walk_lift_to_induce hs (SimpleGraph.Walk.cons hadj c') hv
+    apply h c''
+    rw [SimpleGraph.Walk.isCycle_def] at hc ⊢
+    obtain ⟨htrail, hne, htail⟩ := hc
+    refine ⟨?_, ?_, ?_⟩
+    · -- IsTrail transports: the lifted edges map onto the original edges.
+      constructor
+      have hnd : (c''.edges.map (Sym2.map Subtype.val)).Nodup := by
+        rw [hedges]
+        exact htrail.edges_nodup
+      exact List.Nodup.of_map hnd
+    · -- The lift of a walk of length ≥ 3 is not `nil`.
+      intro hnil
+      apply hne
+      have h1 : (SimpleGraph.Walk.cons hadj c').edges.length = 0 := by
+        rw [← hedges, hnil]
+        simp [SimpleGraph.Walk.edges_nil]
+      have h2 : (SimpleGraph.Walk.cons hadj c').edges.length
+          = (SimpleGraph.Walk.cons hadj c').length :=
+        SimpleGraph.Walk.length_edges _
+      omega
+    · -- `support.tail` Nodup transports along `Subtype.val`.
+      have htail' : c''.support.tail.map Subtype.val
+          = (SimpleGraph.Walk.cons hadj c').support.tail := by
+        have h2 := congrArg List.tail hsupp
+        rwa [List.map_tail] at h2
+      exact List.Nodup.of_map (by rw [htail']; exact htail)
+
+/-- **Case `w = 0`.** The right side is automatic (`Fin 1` is a Subsingleton).
+For the left side: at `w = 0` the whole vertex type `Fin (2 * 0 + 1) → Bool`
+has exactly two elements, so the `support.tail` of any closed walk — a
+`Nodup` list — has length at most `2`, while a cycle has length at least `3`
+and `support.tail.length = length`. This avoids any edge-membership lemma
+(the draft's flagged `Walk.mem_edges` joint is not needed). -/
+private theorem acyclic_iff_nodup_zero (y : Fin (2 ^ 0 * (2 * 0)) → Bool) :
+    (edgeGraph (2 ^ (0 + 1)) (2 * 0 + 1) (enc 0 y)).IsAcyclic ↔
+      Function.Injective (Cslib.BitString.block y) := by
+  constructor
+  · intro _
+    exact Function.injective_of_subsingleton _
+  · intro _ v c hc
+    have h3 : 3 ≤ c.length := hc.three_le_length
+    have hle : c.support.tail.length ≤ Fintype.card (Fin (2 * 0 + 1) → Bool) :=
+      hc.support_nodup.length_le_card
+    have hcard : Fintype.card (Fin (2 * 0 + 1) → Bool) = 2 := by decide
+    have hlen : c.support.tail.length = c.length := by
+      have h := c.length_support
+      rw [List.length_tail]
+      omega
+    omega
+
+/-- **(¬ injective → ¬ acyclic), `w ≥ 1`.** If `block y i = block y j` with
+`i ≠ j`, the four edges `r — a_i`, `a_i — b`, `b — a_j`, `a_j — r` (where
+`b = bLabel w (block y i) = bLabel w (block y j)`) form an explicit 4-cycle.
+Trail-ness and the support `Nodup` are the two finite obligations of the
+draft's §4; both are discharged from the six pairwise label-distinctness
+facts via the `sym2_ne_*` helpers. -/
+private theorem not_acyclic_of_not_injective {w : ℕ} (hw : 0 < w)
+    (y : Fin (2 ^ w * (2 * w)) → Bool)
+    (h : ¬ Function.Injective (Cslib.BitString.block y)) :
+    ¬ (edgeGraph (2 ^ (w + 1)) (2 * w + 1) (enc w y)).IsAcyclic := by
+  obtain ⟨i, j, hij, hne⟩ :
+      ∃ i j, Cslib.BitString.block y i = Cslib.BitString.block y j ∧ i ≠ j := by
+    by_contra hcon
+    apply h
+    intro a b hab
+    by_contra hne'
+    exact hcon ⟨a, b, hab, hne'⟩
+  set r := rootLabel w with hr_def
+  set b := bLabel w (Cslib.BitString.block y i) with hb_def
+  have hb_eq : b = bLabel w (Cslib.BitString.block y j) := by rw [hb_def, hij]
+  -- The six pairwise distinctness facts (and symmetric forms).
+  have hne_ri : r ≠ aLabel w i := rootLabel_ne_aLabel hw i
+  have hne_rj : r ≠ aLabel w j := rootLabel_ne_aLabel hw j
+  have hne_rb : r ≠ b := rootLabel_ne_bLabel hw _
+  have hne_ib : aLabel w i ≠ b := aLabel_ne_bLabel hw i _
+  have hne_jb : aLabel w j ≠ b := by
+    rw [hb_eq]
+    exact aLabel_ne_bLabel hw j _
+  have hne_ij : aLabel w i ≠ aLabel w j := fun hh => hne (aLabel_injective w hh)
+  have hne_ir : aLabel w i ≠ r := hne_ri.symm
+  have hne_bj : b ≠ aLabel w j := hne_jb.symm
+  have hne_br : b ≠ r := hne_rb.symm
+  -- The four adjacencies, from the (proved) edge characterization.
+  have adj_ri : (edgeGraph (2 ^ (w + 1)) (2 * w + 1) (enc w y)).Adj r (aLabel w i) := by
+    rw [edgeGraph_adj]
+    exact ⟨hne_ri, Or.inl ⟨i, Or.inl ⟨rfl, rfl⟩⟩⟩
+  have adj_ib : (edgeGraph (2 ^ (w + 1)) (2 * w + 1) (enc w y)).Adj (aLabel w i) b := by
+    rw [edgeGraph_adj]
+    exact ⟨hne_ib, Or.inr ⟨i, Or.inl ⟨rfl, rfl⟩⟩⟩
+  have adj_bj : (edgeGraph (2 ^ (w + 1)) (2 * w + 1) (enc w y)).Adj b (aLabel w j) := by
+    rw [edgeGraph_adj]
+    exact ⟨hne_bj, Or.inr ⟨j, Or.inr ⟨hb_eq, rfl⟩⟩⟩
+  have adj_jr : (edgeGraph (2 ^ (w + 1)) (2 * w + 1) (enc w y)).Adj (aLabel w j) r := by
+    rw [edgeGraph_adj]
+    exact ⟨hne_rj.symm, Or.inl ⟨j, Or.inr ⟨rfl, rfl⟩⟩⟩
+  -- The 4-cycle walk `r → a_i → b → a_j → r`.
+  set cyc : (edgeGraph (2 ^ (w + 1)) (2 * w + 1) (enc w y)).Walk r r :=
+    SimpleGraph.Walk.cons adj_ri
+      (SimpleGraph.Walk.cons adj_ib
+        (SimpleGraph.Walk.cons adj_bj
+          (SimpleGraph.Walk.cons adj_jr SimpleGraph.Walk.nil))) with hcyc_def
+  have hcyc : cyc.IsCycle := by
+    rw [SimpleGraph.Walk.isCycle_def]
+    refine ⟨?_, ?_, ?_⟩
+    · -- IsTrail: four `isTrail_cons` steps; each head edge is absent from the
+      -- later edges, by the `sym2_ne_*` helpers.
+      rw [hcyc_def]
+      refine SimpleGraph.Walk.isTrail_cons.mpr ⟨?_, ?_⟩
+      · refine SimpleGraph.Walk.isTrail_cons.mpr ⟨?_, ?_⟩
+        · refine SimpleGraph.Walk.isTrail_cons.mpr ⟨?_, ?_⟩
+          · refine SimpleGraph.Walk.isTrail_cons.mpr ⟨?_, ?_⟩
+            · exact ⟨by simp [SimpleGraph.Walk.edges_nil]⟩
+            · -- `s(a_j, r) ∉ (nil).edges`
+              simp [SimpleGraph.Walk.edges_nil]
+          · -- `s(b, a_j) ∉ [s(a_j, r)]`
+            simp only [SimpleGraph.Walk.edges_cons, SimpleGraph.Walk.edges_nil,
+              List.mem_singleton]
+            exact sym2_ne_of_fst_ne hne_bj hne_br
+        · -- `s(a_i, b) ∉ [s(b, a_j), s(a_j, r)]`
+          simp only [SimpleGraph.Walk.edges_cons, SimpleGraph.Walk.edges_nil,
+            List.mem_cons, List.mem_singleton, not_or]
+          exact ⟨sym2_ne_of_fst_ne hne_ib hne_ij, sym2_ne_of_fst_ne hne_ij hne_ir⟩
+      · -- `s(r, a_i) ∉ [s(a_i, b), s(b, a_j), s(a_j, r)]`
+        simp only [SimpleGraph.Walk.edges_cons, SimpleGraph.Walk.edges_nil,
+          List.mem_cons, List.mem_singleton, not_or]
+        exact ⟨sym2_ne_of_fst_ne hne_ri hne_rb, sym2_ne_of_fst_ne hne_rb hne_rj,
+          sym2_ne_of_snd_ne hne_ij hne_ir⟩
+    · -- `cyc ≠ nil`: its length is `4`.
+      intro hnil
+      have h4 : cyc.length = 4 := by
+        rw [hcyc_def]
+        rfl
+      rw [hnil] at h4
+      exact (by decide : (0 : ℕ) ≠ 4) h4
+    · -- `support.tail = [a_i, b, a_j, r]` is Nodup, by pairwise distinctness.
+      rw [hcyc_def]
+      simp only [SimpleGraph.Walk.support_cons, SimpleGraph.Walk.support_nil,
+        List.tail_cons]
+      refine List.nodup_cons.mpr ⟨?_, List.nodup_cons.mpr ⟨?_,
+        List.nodup_cons.mpr ⟨?_, List.nodup_singleton _⟩⟩⟩
+      · simp only [List.mem_cons, List.mem_singleton, not_or]
+        exact ⟨hne_ib, hne_ij, hne_ir⟩
+      · simp only [List.mem_cons, List.mem_singleton, not_or]
+        exact ⟨hne_bj, hne_br⟩
+      · simp only [List.mem_singleton]
+        exact hne_rj.symm
+  intro hac
+  exact hac cyc hcyc
+
+/-- **(injective → acyclic), `w ≥ 1` — Route B.** The induced subgraph on the
+support finset `S = {r} ∪ range (aLabel w) ∪ range (bLabel w ∘ block y)` has
+`|S| = 1 + 2^w + 2^w` vertices and exactly `2^w + 2^w` edges (parametrized by
+`Φ : Fin (2^w) ⊕ Fin (2^w)`), and is connected (every vertex reaches `r` in at
+most two steps); hence it is a tree, hence acyclic; acyclicity transfers back
+to the whole graph by `isAcyclic_of_isAcyclic_induce`, since every edge of
+the whole graph has both endpoints in `S` (the edge characterization). -/
+private theorem acyclic_of_injective {w : ℕ} (hw : 0 < w)
+    (y : Fin (2 ^ w * (2 * w)) → Bool)
+    (hinj : Function.Injective (Cslib.BitString.block y)) :
+    (edgeGraph (2 ^ (w + 1)) (2 * w + 1) (enc w y)).IsAcyclic := by
+  classical
+  set G := edgeGraph (2 ^ (w + 1)) (2 * w + 1) (enc w y) with hG_def
+  set S : Finset (Fin (2 * w + 1) → Bool) :=
+    {rootLabel w} ∪ Finset.univ.image (aLabel w) ∪
+      Finset.univ.image (bLabel w ∘ Cslib.BitString.block y) with hS_def
+  -- Membership in the support.
+  have hrS : rootLabel w ∈ S := by
+    rw [hS_def]
+    exact Finset.mem_union.mpr (Or.inl (Finset.mem_union.mpr
+      (Or.inl (Finset.mem_singleton_self _))))
+  have haS : ∀ i : Fin (2 ^ w), aLabel w i ∈ S := by
+    intro i
+    rw [hS_def]
+    exact Finset.mem_union.mpr (Or.inl (Finset.mem_union.mpr (Or.inr
+      (Finset.mem_image.mpr ⟨i, Finset.mem_univ i, rfl⟩))))
+  have hbS : ∀ i : Fin (2 ^ w), bLabel w (Cslib.BitString.block y i) ∈ S := by
+    intro i
+    rw [hS_def]
+    exact Finset.mem_union.mpr (Or.inr
+      (Finset.mem_image.mpr ⟨i, Finset.mem_univ i, rfl⟩))
+  -- Cardinality of the support: the three parts are pairwise disjoint.
+  have hbinj : Function.Injective (bLabel w ∘ Cslib.BitString.block y) :=
+    (bLabel_injective w).comp hinj
+  have hdisj1 : Disjoint ({rootLabel w} : Finset (Fin (2 * w + 1) → Bool))
+      (Finset.univ.image (aLabel w)) := by
+    rw [Finset.disjoint_left]
+    intro x hx hxim
+    rw [Finset.mem_singleton] at hx
+    obtain ⟨i, -, hi⟩ := Finset.mem_image.mp hxim
+    have hxi : aLabel w i = rootLabel w := hi.trans hx
+    exact rootLabel_ne_aLabel hw i hxi.symm
+  have hdisj2 : Disjoint ({rootLabel w} ∪ Finset.univ.image (aLabel w))
+      (Finset.univ.image (bLabel w ∘ Cslib.BitString.block y)) := by
+    rw [Finset.disjoint_left]
+    intro x hx hxim
+    obtain ⟨j, -, hj⟩ := Finset.mem_image.mp hxim
+    simp only [Function.comp_apply] at hj
+    rw [Finset.mem_union, Finset.mem_singleton] at hx
+    rcases hx with hx | hx
+    · have hxj : bLabel w (Cslib.BitString.block y j) = rootLabel w := hj.trans hx
+      exact rootLabel_ne_bLabel hw _ hxj.symm
+    · obtain ⟨i, -, hi⟩ := Finset.mem_image.mp hx
+      have hxj : bLabel w (Cslib.BitString.block y j) = aLabel w i := hj.trans hi.symm
+      exact aLabel_ne_bLabel hw i _ hxj.symm
+  have hcardS : S.card = 1 + 2 ^ w + 2 ^ w := by
+    rw [hS_def, Finset.card_union_of_disjoint hdisj2,
+      Finset.card_union_of_disjoint hdisj1, Finset.card_singleton,
+      Finset.card_image_of_injective _ (aLabel_injective w),
+      Finset.card_image_of_injective _ hbinj, Finset.card_univ, Finset.card_univ,
+      Fintype.card_fin, Fintype.card_fin]
+  have hcardS_nat : Nat.card ↥(↑S : Set (Fin (2 * w + 1) → Bool))
+      = 1 + 2 ^ w + 2 ^ w := by
+    rw [Set.Nat.card_coe_set_eq, Set.ncard_coe_Finset, hcardS]
+  -- The two adjacency families, in `G` and in the induced subgraph.
+  have hadj_ra : ∀ i : Fin (2 ^ w), G.Adj (rootLabel w) (aLabel w i) := by
+    intro i
+    exact (edgeGraph_adj w y _ _).mpr
+      ⟨rootLabel_ne_aLabel hw i, Or.inl ⟨i, Or.inl ⟨rfl, rfl⟩⟩⟩
+  have hadj_ab : ∀ i : Fin (2 ^ w),
+      G.Adj (aLabel w i) (bLabel w (Cslib.BitString.block y i)) := by
+    intro i
+    exact (edgeGraph_adj w y _ _).mpr
+      ⟨aLabel_ne_bLabel hw i _, Or.inr ⟨i, Or.inl ⟨rfl, rfl⟩⟩⟩
+  have hadj_ra' : ∀ i : Fin (2 ^ w), (G.induce (↑S : Set _)).Adj
+      ⟨rootLabel w, Finset.mem_coe.mpr hrS⟩ ⟨aLabel w i, Finset.mem_coe.mpr (haS i)⟩ :=
+    fun i => SimpleGraph.induce_adj.mpr (hadj_ra i)
+  have hadj_ab' : ∀ i : Fin (2 ^ w), (G.induce (↑S : Set _)).Adj
+      ⟨aLabel w i, Finset.mem_coe.mpr (haS i)⟩
+      ⟨bLabel w (Cslib.BitString.block y i), Finset.mem_coe.mpr (hbS i)⟩ :=
+    fun i => SimpleGraph.induce_adj.mpr (hadj_ab i)
+  -- Connectedness: every vertex of the induced subgraph reaches the root.
+  have hreach : ∀ u : ↥(↑S : Set (Fin (2 * w + 1) → Bool)),
+      (G.induce (↑S : Set _)).Reachable ⟨rootLabel w, Finset.mem_coe.mpr hrS⟩ u := by
+    intro u
+    have hu : u.val ∈ S := Finset.mem_coe.mp u.property
+    rw [hS_def] at hu
+    simp only [Finset.mem_union, Finset.mem_singleton_iff, Finset.mem_image,
+      Finset.mem_univ, true_and, Function.comp_apply] at hu
+    rcases hu with hval | ⟨i, hval⟩ | ⟨i, hval⟩
+    · have hu_eq : u = ⟨rootLabel w, Finset.mem_coe.mpr hrS⟩ := Subtype.ext hval
+      rw [hu_eq]
+      exact SimpleGraph.Reachable.refl _
+    · have hu_eq : u = ⟨aLabel w i, Finset.mem_coe.mpr (haS i)⟩ :=
+        Subtype.ext hval.symm
+      rw [hu_eq]
+      exact ⟨(hadj_ra' i).toWalk⟩
+    · have hu_eq : u = ⟨bLabel w (Cslib.BitString.block y i),
+          Finset.mem_coe.mpr (hbS i)⟩ := Subtype.ext hval.symm
+      rw [hu_eq]
+      exact ⟨SimpleGraph.Walk.cons (hadj_ra' i) (hadj_ab' i).toWalk⟩
+  have hconn : (G.induce (↑S : Set _)).Connected := by
+    have hpre : (G.induce (↑S : Set _)).Preconnected :=
+      fun u v => (hreach u).symm.trans (hreach v)
+    haveI : Nonempty ↥(↑S : Set (Fin (2 * w + 1) → Bool)) :=
+      ⟨⟨rootLabel w, Finset.mem_coe.mpr hrS⟩⟩
+    exact ⟨hpre⟩
+  -- The induced edge set, parametrized bijectively by `Fin (2^w) ⊕ Fin (2^w)`.
+  set Φ : Fin (2 ^ w) ⊕ Fin (2 ^ w) → (G.induce (↑S : Set _)).edgeSet :=
+    Sum.elim
+      (fun i => ⟨s(⟨rootLabel w, Finset.mem_coe.mpr hrS⟩,
+          ⟨aLabel w i, Finset.mem_coe.mpr (haS i)⟩),
+        SimpleGraph.mem_edgeSet.mpr (hadj_ra' i)⟩)
+      (fun i => ⟨s(⟨aLabel w i, Finset.mem_coe.mpr (haS i)⟩,
+          ⟨bLabel w (Cslib.BitString.block y i), Finset.mem_coe.mpr (hbS i)⟩),
+        SimpleGraph.mem_edgeSet.mpr (hadj_ab' i)⟩) with hΦ_def
+  have hmk : ∀ a b : ↥(↑S : Set (Fin (2 * w + 1) → Bool)),
+      Sym2.map Subtype.val s(a, b) = s(a.val, b.val) := fun a b => rfl
+  have hΦ_inj : Function.Injective Φ := by
+    intro x y hxy
+    have h2 : Sym2.map Subtype.val (Φ x).val = Sym2.map Subtype.val (Φ y).val :=
+      congrArg (fun e => Sym2.map Subtype.val e.val) hxy
+    cases x with
+    | inl i =>
+      cases y with
+      | inl j =>
+        simp only [hΦ_def, Sum.elim_inl, hmk] at h2
+        rw [Sym2.eq, Sym2.rel_iff] at h2
+        rcases h2 with ⟨-, h2⟩ | ⟨h2, -⟩
+        · rw [aLabel_injective w h2]
+        · exact absurd h2 (rootLabel_ne_aLabel hw j)
+      | inr j =>
+        simp only [hΦ_def, Sum.elim_inl, Sum.elim_inr, hmk] at h2
+        rw [Sym2.eq, Sym2.rel_iff] at h2
+        rcases h2 with ⟨h2, -⟩ | ⟨h2, -⟩
+        · exact absurd h2 (rootLabel_ne_aLabel hw j)
+        · exact absurd h2 (rootLabel_ne_bLabel hw _)
+    | inr i =>
+      cases y with
+      | inl j =>
+        simp only [hΦ_def, Sum.elim_inl, Sum.elim_inr, hmk] at h2
+        rw [Sym2.eq, Sym2.rel_iff] at h2
+        rcases h2 with ⟨h2, -⟩ | ⟨-, h2⟩
+        · exact absurd h2 (rootLabel_ne_aLabel hw i).symm
+        · exact absurd h2 (rootLabel_ne_bLabel hw _).symm
+      | inr j =>
+        simp only [hΦ_def, Sum.elim_inr, hmk] at h2
+        rw [Sym2.eq, Sym2.rel_iff] at h2
+        rcases h2 with ⟨h2, -⟩ | ⟨h2, -⟩
+        · rw [aLabel_injective w h2]
+        · exact absurd h2 (aLabel_ne_bLabel hw i _)
+  have hΦ_surj : Function.Surjective Φ := by
+    intro e
+    obtain ⟨⟨u, v⟩, huv⟩ := Quot.exists_rep e.val
+    have hadj : (G.induce (↑S : Set _)).Adj u v := by
+      have he : s(u, v) ∈ (G.induce (↑S : Set _)).edgeSet := by
+        have hprop := e.property
+        rw [← huv] at hprop
+        exact hprop
+      exact SimpleGraph.mem_edgeSet.mp he
+    have hadjG : G.Adj u.val v.val := SimpleGraph.induce_adj.mp hadj
+    obtain ⟨-, hcases⟩ := (edgeGraph_adj w y u.val v.val).mp hadjG
+    rcases hcases with ⟨i, ⟨h1, h2⟩ | ⟨h1, h2⟩⟩ | ⟨i, ⟨h1, h2⟩ | ⟨h1, h2⟩⟩
+    · -- `u = r`, `v = a_i`: the edge is `Φ (inl i)`.
+      refine ⟨Sum.inl i, ?_⟩
+      apply Subtype.ext
+      show (Φ (Sum.inl i)).val = e.val
+      rw [← huv]
+      -- ⚠ the `show`/defeq step of header item 27(iii): `(Φ (Sum.inl i)).val`
+      -- must unfold (through the `set` definition and `Sum.elim`) to the
+      -- explicit pair below.
+      show s(⟨rootLabel w, Finset.mem_coe.mpr hrS⟩,
+          ⟨aLabel w i, Finset.mem_coe.mpr (haS i)⟩) = s(u, v)
+      have hu' : (⟨rootLabel w, Finset.mem_coe.mpr hrS⟩ :
+          ↥(↑S : Set (Fin (2 * w + 1) → Bool))) = u := Subtype.ext h1.symm
+      have hv' : (⟨aLabel w i, Finset.mem_coe.mpr (haS i)⟩ :
+          ↥(↑S : Set (Fin (2 * w + 1) → Bool))) = v := Subtype.ext h2.symm
+      rw [hu', hv']
+    · -- `u = a_i`, `v = r`: the edge is `Φ (inl i)`, with the pair swapped.
+      refine ⟨Sum.inl i, ?_⟩
+      apply Subtype.ext
+      show (Φ (Sum.inl i)).val = e.val
+      rw [← huv]
+      show s(⟨rootLabel w, Finset.mem_coe.mpr hrS⟩,
+          ⟨aLabel w i, Finset.mem_coe.mpr (haS i)⟩) = s(u, v)
+      have hu' : (⟨aLabel w i, Finset.mem_coe.mpr (haS i)⟩ :
+          ↥(↑S : Set (Fin (2 * w + 1) → Bool))) = u := Subtype.ext h1.symm
+      have hv' : (⟨rootLabel w, Finset.mem_coe.mpr hrS⟩ :
+          ↥(↑S : Set (Fin (2 * w + 1) → Bool))) = v := Subtype.ext h2.symm
+      rw [hu', hv']
+      exact Sym2.eq_swap
+    · -- `u = a_i`, `v = b_i`: the edge is `Φ (inr i)`.
+      refine ⟨Sum.inr i, ?_⟩
+      apply Subtype.ext
+      show (Φ (Sum.inr i)).val = e.val
+      rw [← huv]
+      show s(⟨aLabel w i, Finset.mem_coe.mpr (haS i)⟩,
+          ⟨bLabel w (Cslib.BitString.block y i), Finset.mem_coe.mpr (hbS i)⟩) = s(u, v)
+      have hu' : (⟨aLabel w i, Finset.mem_coe.mpr (haS i)⟩ :
+          ↥(↑S : Set (Fin (2 * w + 1) → Bool))) = u := Subtype.ext h1.symm
+      have hv' : (⟨bLabel w (Cslib.BitString.block y i), Finset.mem_coe.mpr (hbS i)⟩ :
+          ↥(↑S : Set (Fin (2 * w + 1) → Bool))) = v := Subtype.ext h2.symm
+      rw [hu', hv']
+    · -- `u = b_i`, `v = a_i`: the edge is `Φ (inr i)`, with the pair swapped.
+      refine ⟨Sum.inr i, ?_⟩
+      apply Subtype.ext
+      show (Φ (Sum.inr i)).val = e.val
+      rw [← huv]
+      show s(⟨aLabel w i, Finset.mem_coe.mpr (haS i)⟩,
+          ⟨bLabel w (Cslib.BitString.block y i), Finset.mem_coe.mpr (hbS i)⟩) = s(u, v)
+      have hu' : (⟨bLabel w (Cslib.BitString.block y i), Finset.mem_coe.mpr (hbS i)⟩ :
+          ↥(↑S : Set (Fin (2 * w + 1) → Bool))) = u := Subtype.ext h1.symm
+      have hv' : (⟨aLabel w i, Finset.mem_coe.mpr (haS i)⟩ :
+          ↥(↑S : Set (Fin (2 * w + 1) → Bool))) = v := Subtype.ext h2.symm
+      rw [hu', hv']
+      exact Sym2.eq_swap
+  have hedge : Nat.card (G.induce (↑S : Set _)).edgeSet = 2 ^ w + 2 ^ w := by
+    have h := Nat.card_eq_of_bijective Φ ⟨hΦ_inj, hΦ_surj⟩
+    rwa [Nat.card_sum, Nat.card_fin, Nat.card_fin] at h
+  -- The induced subgraph is a tree, hence acyclic.
+  have htree : (G.induce (↑S : Set _)).IsTree :=
+    (SimpleGraph.isTree_iff_connected_and_card _).mpr
+      ⟨hconn, by have h1 := hedge; have h2 := hcardS_nat; omega⟩
+  -- Transfer back: every `G`-edge has both endpoints in `S`.
+  refine isAcyclic_of_isAcyclic_induce (s := (↑S : Set _)) ?_ htree.isAcyclic
+  intro u v hadj
+  obtain ⟨-, hcases⟩ := (edgeGraph_adj w y u v).mp hadj
+  rcases hcases with ⟨i, ⟨h1, h2⟩ | ⟨h1, h2⟩⟩ | ⟨i, ⟨h1, h2⟩ | ⟨h1, h2⟩⟩
+  · constructor
+    · rw [h1]; exact Finset.mem_coe.mpr hrS
+    · rw [h2]; exact Finset.mem_coe.mpr (haS i)
+  · constructor
+    · rw [h1]; exact Finset.mem_coe.mpr (haS i)
+    · rw [h2]; exact Finset.mem_coe.mpr hrS
+  · constructor
+    · rw [h1]; exact Finset.mem_coe.mpr (haS i)
+    · rw [h2]; exact Finset.mem_coe.mpr (hbS i)
+  · constructor
+    · rw [h1]; exact Finset.mem_coe.mpr (hbS i)
+    · rw [h2]; exact Finset.mem_coe.mpr (haS i)
+
 /-- **Core lemma (M4).** The hard-family graph is acyclic iff the words are pairwise
 distinct — where the right side is the exact unfolding of
 `Cslib.Circuits.Boolean.elementDistinctness` verified at the pin:
@@ -469,22 +921,29 @@ distinct — where the right side is the exact unfolding of
 theorem acyclic_iff_nodup (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool) :
     (edgeGraph (2 ^ (w + 1)) (2 * w + 1) (enc w y)).IsAcyclic ↔
       Function.Injective (Cslib.BitString.block y) := by
-  sorry -- M4: cycle direction via the 4-cycle `r — a_i — b — a_j — r`;
-        -- tree direction via `SimpleGraph.isTree_iff_connected_and_card`
-        -- applied to the induced subgraph on the support (M2.0-verified API).
+  rcases Nat.eq_zero_or_pos w with hw | hw
+  · subst hw
+    exact acyclic_iff_nodup_zero y
+  · constructor
+    · intro hac
+      by_contra hnot
+      exact not_acyclic_of_not_injective hw y hnot hac
+    · intro hinj
+      exact acyclic_of_injective hw y hinj
 
 /-- **Glue identity (M4/M5).** Acyclicity of the encoded input is element distinctness
 of the input, as Boolean values. -/
 theorem graphAcyclicity_enc (w : ℕ) (y : Fin (2 ^ w * (2 * w)) → Bool) :
     graphAcyclicity (2 ^ (w + 1)) (2 * w + 1) (enc w y) =
       elementDistinctness (2 ^ w) (2 * w) y := by
-  sorry -- M4/M5: unfold `graphAcyclicity` and `elementDistinctness`; apply
-        -- `acyclic_iff_nodup` and `label_enc`.
+  unfold graphAcyclicity elementDistinctness
+  exact decide_eq_decide.mpr (acyclic_iff_nodup w y)
 
 /-! ## Headline theorems (plan §2) — statements; proofs are M5 (plan §6 steps 1–4),
 following Weis's `cslib_lower_bound` / `cslib_superlinear` / `full_basis_complexity` /
 `deMorgan_complexity` step for step once M3 and M4 land. -/
 
+open OAI.LinearAlgebra.MatrixExponent in
 /-- Explicit form: the distinctness bound transferred to acyclicity circuits.
 The `+48` (vs Weis's `+12`) is the substitution overhead of plan §5, stated honestly:
 the internal circuit model has no constant node, so substitution pays exactly two
@@ -497,7 +956,44 @@ theorem acyclicity_lower_bound :
         C.Computes I (single (graphAcyclicity (2 ^ (w + 1)) (2 * w + 1))) →
           ((2 ^ w * (2 * w) : ℕ) : ℝ) * (w : ℝ) ^ σ <
             18 * C.size + 6 * ((2 ^ w * (2 * w) : ℕ) : ℝ) + 48 := by
-  sorry -- M5: glue (plan §6).
+  obtain ⟨σ, hσ, hev⟩ := CircuitLowerBound.circuit_lower_bound
+  refine ⟨σ, hσ, ?_⟩
+  filter_upwards [hev, Filter.eventually_ge_atTop 1] with w hw hw1
+  intro S I C hfan hcomp
+  have hn : 0 < 2 ^ (w + 1) * (2 * (2 * w + 1)) := by positivity
+  have hN : 0 < 2 ^ w * (2 * w) := by positivity
+  have hD : ∀ z : Fin (2 ^ (w + 1) * (2 * (2 * w + 1))) → Bool,
+      (CircuitLowerBound.ofProgram I hn C.program
+        (CircuitLowerBound.wireIdx (C.outputs 0))).eval z =
+        graphAcyclicity (2 ^ (w + 1)) (2 * w + 1) z := by
+    intro z
+    rw [CircuitLowerBound.ofProgram_eval I hn C hfan z]
+    exact congrFun (hcomp z) 0
+  have hC' : CircuitLowerBound.Computes w (CircuitLowerBound.layout w)
+      ((CircuitLowerBound.ofProgram I hn C.program
+          (CircuitLowerBound.wireIdx (C.outputs 0))).subst (sigma w) hN) :=
+    CircuitLowerBound.computes_of_ed _ (fun y => by
+      rw [CircuitLowerBound.Circuit.subst_eval]
+      show (CircuitLowerBound.ofProgram I hn C.program
+          (CircuitLowerBound.wireIdx (C.outputs 0))).eval (enc w y) =
+        elementDistinctness (2 ^ w) (2 * w) y
+      rw [hD (enc w y)]
+      exact graphAcyclicity_enc w y)
+  have hb := hw (CircuitLowerBound.layout w) _ hC'
+  have hl : (listBits w : ℝ) = ((2 ^ w * (2 * w) : ℕ) : ℝ) := by
+    unfold listBits
+    push_cast
+    ring
+  rw [hl] at hb
+  have hsize : ((CircuitLowerBound.ofProgram I hn C.program
+        (CircuitLowerBound.wireIdx (C.outputs 0))).subst (sigma w) hN).size =
+      C.size + 2 :=
+    CircuitLowerBound.Circuit.subst_size _ _ _
+  have hsizeR : (((CircuitLowerBound.ofProgram I hn C.program
+        (CircuitLowerBound.wireIdx (C.outputs 0))).subst (sigma w) hN).size : ℝ) =
+      (C.size : ℝ) + 2 := by
+    exact_mod_cast hsize
+  linarith
 
 /-- Superlinear form (the headline). -/
 theorem acyclicity_superlinear (c : ℝ) :
@@ -507,7 +1003,47 @@ theorem acyclicity_superlinear (c : ℝ) :
         C.FanInAtMost 2 →
         C.Computes I (single (graphAcyclicity (2 ^ (w + 1)) (2 * w + 1))) →
           c * ((2 ^ (w + 1) * (2 * (2 * w + 1)) : ℕ) : ℝ) < C.size := by
-  sorry -- M5: glue (plan §6), via `acyclicity_lower_bound` and `4 * N ≤ N' ≤ 6 * N`.
+  obtain ⟨σ, hσ, hev⟩ := acyclicity_lower_bound
+  have ht : Filter.Tendsto (fun w : ℕ => (w : ℝ) ^ σ) Filter.atTop Filter.atTop :=
+    (tendsto_rpow_atTop hσ).comp tendsto_natCast_atTop_atTop
+  filter_upwards [hev, ht.eventually_ge_atTop (18 * (6 * c + 1) + 6 + 36),
+    Filter.eventually_ge_atTop 1] with w hw hpow hw1
+  intro S I C hfan hcomp
+  have hb := hw I C hfan hcomp
+  have hN : (1 : ℝ) ≤ ((2 ^ w * (2 * w) : ℕ) : ℝ) := by
+    have h1 : 1 ≤ 2 ^ w * (2 * w) := by
+      have h2 := Nat.one_le_two_pow (n := w)
+      have h3 : (1 : ℕ) ≤ 2 * w := by omega
+      have h4 := Nat.mul_le_mul h2 h3
+      simpa using h4
+    exact_mod_cast h1
+  have hN'le : ((2 ^ (w + 1) * (2 * (2 * w + 1)) : ℕ) : ℝ) ≤
+      6 * ((2 ^ w * (2 * w) : ℕ) : ℝ) := by
+    have hnat : 2 ^ (w + 1) * (2 * (2 * w + 1)) ≤ 6 * (2 ^ w * (2 * w)) := by
+      have hkey : 2 * (2 * (2 * w + 1)) ≤ 6 * (2 * w) := by omega
+      calc 2 ^ (w + 1) * (2 * (2 * w + 1))
+          = 2 ^ w * (2 * (2 * (2 * w + 1))) := by
+            rw [pow_succ]; ring
+        _ ≤ 2 ^ w * (6 * (2 * w)) := Nat.mul_le_mul (le_refl _) hkey
+        _ = 6 * (2 ^ w * (2 * w)) := by ring
+    exact_mod_cast hnat
+  have hmul : ((2 ^ w * (2 * w) : ℕ) : ℝ) * (18 * (6 * c + 1) + 6 + 36) ≤
+      ((2 ^ w * (2 * w) : ℕ) : ℝ) * (w : ℝ) ^ σ :=
+    mul_le_mul_of_nonneg_left hpow (by positivity)
+  by_cases hc : 0 ≤ c
+  · have hcN' : c * ((2 ^ (w + 1) * (2 * (2 * w + 1)) : ℕ) : ℝ) ≤
+        c * (6 * ((2 ^ w * (2 * w) : ℕ) : ℝ)) :=
+      mul_le_mul_of_nonneg_left hN'le hc
+    nlinarith
+  · have hN'pos : (0 : ℝ) < ((2 ^ (w + 1) * (2 * (2 * w + 1)) : ℕ) : ℝ) := by
+      have hpos : 0 < 2 ^ (w + 1) * (2 * (2 * w + 1)) := by positivity
+      exact_mod_cast hpos
+    have hneg : c * ((2 ^ (w + 1) * (2 * (2 * w + 1)) : ℕ) : ℝ) < 0 := by
+      have hpos' : (0 : ℝ) < (-c) * ((2 ^ (w + 1) * (2 * (2 * w + 1)) : ℕ) : ℝ) :=
+        mul_pos (by linarith) hN'pos
+      linarith
+    have hsize : (0 : ℝ) ≤ (C.size : ℝ) := Nat.cast_nonneg _
+    linarith
 
 /-- Natural-number complexity form over CSLib's full binary basis. -/
 theorem acyclicity_complexity (c : ℕ) :
@@ -515,7 +1051,17 @@ theorem acyclicity_complexity (c : ℕ) :
       c * (2 ^ (w + 1) * (2 * (2 * w + 1))) <
         complexity (fullInterpretation : Interpretation (fullSignature 2 Bool) Bool)
           (single (graphAcyclicity (2 ^ (w + 1)) (2 * w + 1))) := by
-  sorry -- M5: Weis's `full_basis_complexity` pattern with `acyclicity_superlinear`.
+  filter_upwards [acyclicity_superlinear (c : ℝ)] with w hw
+  obtain ⟨C, hC, hsize⟩ :=
+    Cslib.Circuits.exists_computesOn_size_eq_complexityOn
+      (I := (fullInterpretation : Interpretation (fullSignature 2 Bool) Bool))
+      (S := Set.univ) (f := single (graphAcyclicity (2 ^ (w + 1)) (2 * w + 1)))
+  change C.size = complexity _ _ at hsize
+  rw [← hsize]
+  have h := hw _ C (CircuitLowerBound.fanIn_full C.program) (fun x => hC (Set.mem_univ x))
+  have : ((c * (2 ^ (w + 1) * (2 * (2 * w + 1)) : ℕ) : ℝ) < C.size := by
+    push_cast at h ⊢; linarith
+  exact_mod_cast this
 
 /-- De Morgan form, by the same pattern as Weis's `deMorgan_complexity`. -/
 theorem acyclicity_deMorgan_complexity (c : ℕ) :
@@ -523,7 +1069,17 @@ theorem acyclicity_deMorgan_complexity (c : ℕ) :
       c * (2 ^ (w + 1) * (2 * (2 * w + 1))) <
         complexity Cslib.Circuits.Boolean.interpretation
           (single (graphAcyclicity (2 ^ (w + 1)) (2 * w + 1))) := by
-  sorry -- M5: Weis's `deMorgan_complexity` pattern with `acyclicity_superlinear`.
+  filter_upwards [acyclicity_superlinear (c : ℝ)] with w hw
+  obtain ⟨C, hC, hsize⟩ :=
+    Cslib.Circuits.exists_computesOn_size_eq_complexityOn
+      (I := Cslib.Circuits.Boolean.interpretation)
+      (S := Set.univ) (f := single (graphAcyclicity (2 ^ (w + 1)) (2 * w + 1)))
+  change C.size = complexity _ _ at hsize
+  rw [← hsize]
+  have h := hw _ C C.fanInAtMost_two (fun x => hC (Set.mem_univ x))
+  have : ((c * (2 ^ (w + 1) * (2 * (2 * w + 1)) : ℕ) : ℝ) < C.size := by
+    push_cast at h ⊢; linarith
+  exact_mod_cast this
 
 /-! ## Sanity checks (plan M2.0(d), adapted at M2)
 
