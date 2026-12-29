@@ -538,7 +538,11 @@ private theorem isAcyclic_of_isAcyclic_induce {V : Type*} {G : SimpleGraph V} {s
       have hnd : (cyc.edges.map (Sym2.map Subtype.val)).Nodup := by
         rw [hedges]
         exact htrail.edges_nodup
-      exact List.Nodup.of_map hnd
+      -- Run-21 fix: at the pin `List.Nodup.of_map` takes the map function as
+      -- an explicit first argument (`(f : α → β) → Nodup (map f l) → Nodup l`,
+      -- Mathlib/Data/List/Nodup.lean:187), so `of_map hnd` supplied `hnd`
+      -- where a function was expected.
+      exact List.Nodup.of_map (Sym2.map Subtype.val) hnd
     · -- The lift of a walk of length ≥ 3 is not `nil`.
       intro hnil
       apply hne
@@ -553,8 +557,13 @@ private theorem isAcyclic_of_isAcyclic_induce {V : Type*} {G : SimpleGraph V} {s
       have htail' : cyc.support.tail.map Subtype.val
           = (SimpleGraph.Walk.cons hadj c').support.tail := by
         have h2 := congrArg List.tail hsupp
-        rwa [List.map_tail] at h2
-      exact List.Nodup.of_map (by rw [htail']; exact htail)
+        -- Run-21 fix: at the pin the core lemma is `List.map_tail :
+        -- map f l.tail = (map f l).tail` (Init/Data/List/Lemmas.lean), so
+        -- the bridge across `h2`'s `(map f l).tail` is the REVERSED
+        -- rewrite; the forward rewrite's pattern `map ?f (tail ?l)` is
+        -- absent from `h2`. (No `List.tail_map` for lists exists at the pin.)
+        rwa [← List.map_tail] at h2
+      exact List.Nodup.of_map Subtype.val (by rw [htail']; exact htail)
 
 /-- **Case `w = 0`.** The right side is automatic (`Fin 1` is a Subsingleton).
 For the left side: at `w = 0` the whole vertex type `Fin (2 * 0 + 1) → Bool`
@@ -651,12 +660,20 @@ private theorem not_acyclic_of_not_injective {w : ℕ} (hw : 0 < w)
       refine List.nodup_cons.mpr ⟨?_, List.nodup_cons.mpr ⟨?_,
         List.nodup_cons.mpr ⟨?_, List.nodup_singleton _⟩⟩⟩
       · -- `s(r, a_i) ∉ [s(a_i, b), s(b, a_j), s(a_j, r)]`
+        -- Run-21 fix (applies to all four `∉`-bullets in this proof): with
+        -- `List.mem_cons` in the simp set, the singleton tail `[x]` is
+        -- peeled by `mem_cons` (`x = · ∨ · ∈ []`) before `mem_singleton`
+        -- can fire, so the last component of each goal is the conjunction
+        -- `¬(· = x) ∧ · ∉ []`, not a bare `≠`. Each bullet therefore ends
+        -- with the extra component `List.not_mem_nil` (core:
+        -- `¬ a ∈ []`, Init/Data/List/Lemmas.lean:352).
         simp only [List.mem_cons, List.mem_singleton, not_or]
         exact ⟨sym2_ne_of_fst_ne hne_ri hne_rb, sym2_ne_of_fst_ne hne_rb hne_rj,
-          sym2_ne_of_snd_ne hne_ij hne_ir⟩
+          sym2_ne_of_snd_ne hne_ij hne_ir, List.not_mem_nil⟩
       · -- `s(a_i, b) ∉ [s(b, a_j), s(a_j, r)]`
         simp only [List.mem_cons, List.mem_singleton, not_or]
-        exact ⟨sym2_ne_of_fst_ne hne_ib hne_ij, sym2_ne_of_fst_ne hne_ij hne_ir⟩
+        exact ⟨sym2_ne_of_fst_ne hne_ib hne_ij, sym2_ne_of_fst_ne hne_ij hne_ir,
+          List.not_mem_nil⟩
       · -- `s(b, a_j) ∉ [s(a_j, r)]`
         simp only [List.mem_singleton]
         exact sym2_ne_of_fst_ne hne_bj hne_br
@@ -674,9 +691,9 @@ private theorem not_acyclic_of_not_injective {w : ℕ} (hw : 0 < w)
       refine List.nodup_cons.mpr ⟨?_, List.nodup_cons.mpr ⟨?_,
         List.nodup_cons.mpr ⟨?_, List.nodup_singleton _⟩⟩⟩
       · simp only [List.mem_cons, List.mem_singleton, not_or]
-        exact ⟨hne_ib, hne_ij, hne_ir⟩
+        exact ⟨hne_ib, hne_ij, hne_ir, List.not_mem_nil⟩
       · simp only [List.mem_cons, List.mem_singleton, not_or]
-        exact ⟨hne_bj, hne_br⟩
+        exact ⟨hne_bj, hne_br, List.not_mem_nil⟩
       · simp only [List.mem_singleton]
         exact hne_rj.symm
   intro hac
@@ -785,7 +802,16 @@ private theorem acyclic_of_injective {w : ℕ} (hw : 0 < w)
         Finset.univ.image (bLabel w ∘ Cslib.BitString.block y) :
         Finset (Fin (2 * w + 1) → Bool)) :=
       Finset.mem_coe.mp u.property
-    simp only [Finset.mem_union, Finset.mem_singleton_iff, Finset.mem_image,
+    -- Run-21 fix: `Finset.mem_singleton_iff` does not exist at the pin; the
+    -- singleton lemma is `Finset.mem_singleton : b ∈ ({a} : Finset α) ↔
+    -- b = a` (Mathlib/Data/Finset/Insert.lean:74). The unknown name poisoned
+    -- the whole `simp only`, leaving `hu` unsimplified and cascading into
+    -- the `rcases`/`Subtype.ext` failures below. With the right name, `hu`
+    -- becomes the three-way split `u.val = rootLabel w ∨ (∃ i, aLabel w i =
+    -- u.val) ∨ (∃ i, bLabel w (block y i) = u.val)`, and each case closes
+    -- by `Subtype.ext` (flipping the image equations) plus reachability in
+    -- zero, one, or two steps (`hadj_ra'`, then `hadj_ab'`).
+    simp only [Finset.mem_union, Finset.mem_singleton, Finset.mem_image,
       Finset.mem_univ, true_and, Function.comp_apply] at hu
     rcases hu with hval | ⟨i, hval⟩ | ⟨i, hval⟩
     · have hu_eq : u = ⟨rootLabel w, Finset.mem_coe.mpr hrS⟩ := Subtype.ext hval
