@@ -811,8 +811,21 @@ private theorem acyclic_of_injective {w : ℕ} (hw : 0 < w)
     -- u.val) ∨ (∃ i, bLabel w (block y i) = u.val)`, and each case closes
     -- by `Subtype.ext` (flipping the image equations) plus reachability in
     -- zero, one, or two steps (`hadj_ra'`, then `hadj_ab'`).
+    -- Run-22 fix: the split above is the *right-nested* form, but
+    -- `Finset.mem_union` alone leaves it LEFT-nested — `(root ∨ aLabel) ∨
+    -- bLabel`, since `∪` associates left — while the `rcases` pattern
+    -- `hval | ⟨i, hval⟩ | ⟨i, hval⟩` assumes right-nesting. In run 22 the
+    -- first bullet therefore received the whole `root ∨ aLabel` disjunction
+    -- as `hval` (the `Subtype.ext` mismatch at 817), the remaining bullets
+    -- lost their binders, and the bLabel case was never closed. `or_assoc`
+    -- (Lean core, Init/SimpLemmas: `(a ∨ b) ∨ c ↔ a ∨ (b ∨ c)`) is in the
+    -- simp set to normalize the nesting before `rcases` runs; it fires
+    -- exactly once, at the top — neither disjunct body contains a `∨`.
+    -- With `hu` right-nested, each `⟨i, hval⟩` binds the image witness
+    -- `i : Fin (2 ^ w)` intact (the destructed `⟨n + 1 + 1, _⟩` witness in
+    -- run 22's leftover goal was an artifact of the mis-nested pattern).
     simp only [Finset.mem_union, Finset.mem_singleton, Finset.mem_image,
-      Finset.mem_univ, true_and, Function.comp_apply] at hu
+      Finset.mem_univ, true_and, Function.comp_apply, or_assoc] at hu
     rcases hu with hval | ⟨i, hval⟩ | ⟨i, hval⟩
     · have hu_eq : u = ⟨rootLabel w, Finset.mem_coe.mpr hrS⟩ := Subtype.ext hval
       rw [hu_eq]
