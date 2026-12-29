@@ -828,8 +828,12 @@ private theorem acyclic_of_injective {w : ℕ} (hw : 0 < w)
       Finset.mem_univ, true_and, Function.comp_apply, or_assoc] at hu
     rcases hu with hval | ⟨i, hval⟩ | ⟨i, hval⟩
     · have hu_eq : u = ⟨rootLabel w, Finset.mem_coe.mpr hrS⟩ := Subtype.ext hval
+      -- Run-23 fix: `rw [hu_eq]` closes this goal itself (the reflexive
+      -- `Reachable` goal falls to rw's closing `rfl`); a following `exact`
+      -- errored with "No goals to be solved" at 832:6 in run 23 — the ONLY
+      -- error in that run. The other two bullets keep their `exact` lines:
+      -- their goals are not reflexive, so `rw` leaves them open.
       rw [hu_eq]
-      exact SimpleGraph.Reachable.refl _
     · have hu_eq : u = ⟨aLabel w i, Finset.mem_coe.mpr (haS i)⟩ :=
         Subtype.ext hval.symm
       rw [hu_eq]
